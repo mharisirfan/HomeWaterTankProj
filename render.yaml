@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: smart-water-tank-dashboard
+    runtime: python
+    plan: free
+    rootDir: dashboard
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn --workers 1 --threads 4 --bind 0.0.0.0:$PORT app:app
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11.11"
+      - key: API_KEY
+        generateValue: true
+      - key: SENSOR_STALE_SECONDS
+        value: "30"

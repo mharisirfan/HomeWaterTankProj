@@ -1,246 +1,228 @@
 #include <Arduino.h>
-#include <ESP8266WiFi.h>
-#include <ESP8266mDNS.h>
-#include <WiFiUdp.h>
-#include <ArduinoOTA.h>
-#include <PubSubClient.h>
-#include <Servo.h>
+#include <WiFi.h>
+#include <WiFiClientSecure.h>
+#include <HTTPClient.h>
+#include <math.h>
+#include <string.h>
 
-// WiFi
-#define STASSID "IOTteamAlpha"
-#define STAPSK  "iotempire"
+#if __has_include("secrets.h")
+#include "secrets.h"
+#endif
+
+// ========================================
+// WiFi & Dashboard Configuration
+// Put your real credentials in secrets.h (gitignored) so they are never pushed to GitHub.
+// ========================================
+#ifndef STASSID
+#define STASSID "YOUR_2.4GHZ_WIFI_NAME"
+#endif
+#ifndef STAPSK
+#define STAPSK  "YOUR_WIFI_PASSWORD"
+#endif
+#ifndef DASHBOARD_URL
+#define DASHBOARD_URL "https://YOUR-APP-NAME.onrender.com/api/update"
+#endif
+#ifndef API_KEY
+#define API_KEY ""
+#endif
 
 const char* ssid = STASSID;
 const char* password = STAPSK;
-const char* hostname = "water-tank-d1mini";
+const char* hostname = "water-tank-esp32c3";
+const char* dashboard_url = DASHBOARD_URL;
+const char* api_key = API_KEY;
 
-// MQTT
-const char* mqtt_server = "192.168.15.2";
-const int mqtt_port = 1883;
-const char* mqtt_topic = "water_tank/status";
+// ========================================
+// Hardware Pins (ESP32-C3 + SR04M-2)
+// ========================================
+#define TRIG_PIN 4
+#define ECHO_PIN 3
 
-WiFiClient espClient;
-PubSubClient client(espClient);
+// ========================================
+// Tank Calibration (adjust to your tank)
+// Note: SR04M-2 minimum reliable range is 25 cm.
+// Keep SENSOR_TO_FULL_CM >= MIN_DISTANCE.
+// ========================================
+const float SENSOR_TO_BOTTOM_CM = 150.0;  // Distance from sensor to empty tank bottom (cm)
+const float SENSOR_TO_FULL_CM = 30.0;     // Distance from sensor to full water surface (cm)
+const float FULL_WATER_HEIGHT_CM = SENSOR_TO_BOTTOM_CM - SENSOR_TO_FULL_CM;
+const float LOW_WATER_HEIGHT_CM = 20.0;   // Low water threshold for LOW_STABLE status (cm)
 
-// Pins
-#define BUZZER_PIN D1
-#define WATER_SENSOR_PIN D2
-#define SERVO_PIN D4
+// ========================================
+// Sensor & Filter Settings
+// ========================================
+const float MIN_DISTANCE = 25.0;
+const float MAX_DISTANCE = 600.0;
+const unsigned long SAMPLE_DELAY = 100;
+const unsigned long PUBLISH_INTERVAL = 5000;  // Send HTTPS update every 5 seconds
 
-// Ultrasonic wiring
-#define TRIG_PIN D6
-#define ECHO_PIN D7
+const int SAMPLES = 9;
+const int MIN_VALID = 5;
+const float OUTLIER_LIMIT = 2.0;
+const float ALPHA = 0.05;
+const int SENSOR_ERROR_THRESHOLD = 10;    // Consecutive invalid cycles before SENSOR_ERROR
 
-Servo tankServo;
+// ========================================
+// State
+// ========================================
+float readings[SAMPLES];
+int bufferIndex = 0;
+int filled = 0;
 
-// Tank calibration
-const float SENSOR_TO_BOTTOM_CM = 15.13;
-const float FULL_WATER_HEIGHT_CM = 11.5;
-const float MOTOR_START_HEIGHT_CM = 1.5;
+float filteredDistance = NAN;
+int consecutiveErrors = 0;
 
-// Robustness settings
-const int REQUIRED_STABLE_READINGS = 3;
-const unsigned long RED_SENSOR_CONFIRM_MS = 1000;
-const unsigned long PUBLISH_INTERVAL = 2000;
-
-bool motorOn = true;
-int highCount = 0;
-int lowCount = 0;
-
-unsigned long redStartTime = 0;
-bool redConfirmed = false;
-
+unsigned long lastSampleTime = 0;
 unsigned long lastPublishTime = 0;
 
+// Forward declarations
+float readDistance();
+void updateDistanceFilter();
+void onWiFiEvent(WiFiEvent_t event, WiFiEventInfo_t info);
 void setupWiFi();
-void setupOTA();
-void reconnectMQTT();
+void ensureWiFiConnected();
+bool sendJsonPost(WiFiClient& transport, const char* payload);
+bool postTankStatus(float distance, float waterHeight, int level, const char* status);
 
-float getDistanceCM();
-float getAverageDistanceCM();
-
-void buzzerAlert();
-void motorOnPosition();
-void motorOffPosition();
-
-void publishTankStatus(float distance, float waterHeight, int level, String status, bool redConfirmed);
-
-void setup() {
-  Serial.begin(115200);
-  delay(100);
-
-  Serial.println();
-  Serial.println("Booting Smart Water Tank System");
-
-  pinMode(BUZZER_PIN, OUTPUT);
-  pinMode(WATER_SENSOR_PIN, INPUT);
-  pinMode(TRIG_PIN, OUTPUT);
-  pinMode(ECHO_PIN, INPUT);
-
-  digitalWrite(BUZZER_PIN, LOW);
-
-  tankServo.attach(SERVO_PIN);
-  motorOnPosition();
-
-  setupWiFi();
-  setupOTA();
-
-  client.setServer(mqtt_server, mqtt_port);
-
-  Serial.println("Setup complete");
-}
-
-void loop() {
-  ArduinoOTA.handle();
-
-  if (!client.connected() && WiFi.status() == WL_CONNECTED) {
-    reconnectMQTT();
-  }
-
-  client.loop();
-
-  unsigned long now = millis();
-
-  if (now - lastPublishTime >= PUBLISH_INTERVAL) {
-    lastPublishTime = now;
-
-    float distance = getAverageDistanceCM();
-
-    float waterHeight = SENSOR_TO_BOTTOM_CM - distance;
-
-    if (waterHeight < 0) waterHeight = 0;
-    if (waterHeight > FULL_WATER_HEIGHT_CM) waterHeight = FULL_WATER_HEIGHT_CM;
-
-    int waterLevel = (waterHeight / FULL_WATER_HEIGHT_CM) * 100;
-
-    bool redRaw = digitalRead(WATER_SENSOR_PIN) == HIGH;
-
-    if (redRaw) {
-      if (redStartTime == 0) {
-        redStartTime = millis();
-      }
-
-      if (millis() - redStartTime >= RED_SENSOR_CONFIRM_MS) {
-        redConfirmed = true;
-      }
-    } else {
-      redStartTime = 0;
-      redConfirmed = false;
-    }
-
-    String status = "NORMAL";
-
-    if (redConfirmed) {
-      status = "FULL_RED_SENSOR_CONFIRMED";
-      buzzerAlert();
-      motorOffPosition();
-      motorOn = false;
-      highCount = 0;
-      lowCount = 0;
-    } 
-    else {
-      if (waterHeight >= FULL_WATER_HEIGHT_CM) {
-        highCount++;
-      } else {
-        highCount = 0;
-      }
-
-      if (waterHeight <= MOTOR_START_HEIGHT_CM) {
-        lowCount++;
-      } else {
-        lowCount = 0;
-      }
-
-      if (motorOn && highCount >= REQUIRED_STABLE_READINGS) {
-        status = "TARGET_FULL_STABLE";
-        motorOffPosition();
-        motorOn = false;
-        highCount = 0;
-      } 
-      else if (!motorOn && lowCount >= REQUIRED_STABLE_READINGS) {
-        status = "LOW_STABLE";
-        motorOnPosition();
-        motorOn = true;
-        lowCount = 0;
-      }
-    }
-
-    Serial.print("Distance: ");
-    Serial.print(distance);
-    Serial.print(" cm | Water height: ");
-    Serial.print(waterHeight);
-    Serial.print(" cm | Level: ");
-    Serial.print(waterLevel);
-    Serial.print("% | Red raw: ");
-    Serial.print(redRaw ? "YES" : "NO");
-    Serial.print(" | Red confirmed: ");
-    Serial.print(redConfirmed ? "YES" : "NO");
-    Serial.print(" | Status: ");
-    Serial.print(status);
-    Serial.print(" | Motor: ");
-    Serial.println(motorOn ? "ON" : "OFF");
-
-    publishTankStatus(distance, waterHeight, waterLevel, status, redConfirmed);
-  }
-}
-
-float getDistanceCM() {
+// ========================================
+// Read sensor (SR04M-2)
+// ========================================
+float readDistance() {
   digitalWrite(TRIG_PIN, LOW);
-  delayMicroseconds(2);
+  delayMicroseconds(5);
 
   digitalWrite(TRIG_PIN, HIGH);
-  delayMicroseconds(10);
+  delayMicroseconds(300);
   digitalWrite(TRIG_PIN, LOW);
 
-  long duration = pulseIn(ECHO_PIN, HIGH, 30000);
+  unsigned long duration = pulseIn(ECHO_PIN, HIGH, 100000);
 
   if (duration == 0) {
-    return SENSOR_TO_BOTTOM_CM;
+    return NAN;
   }
 
-  float distance = duration * 0.0343 / 2;
+  float distance = duration / 58.0;
 
-  if (distance <= 0 || distance > 400) {
-    return SENSOR_TO_BOTTOM_CM;
+  if (distance < MIN_DISTANCE || distance > MAX_DISTANCE) {
+    return NAN;
   }
 
   return distance;
 }
 
-float getAverageDistanceCM() {
-  float sum = 0;
-  int validCount = 0;
+// ========================================
+// Sample & Filter (Median + Outlier Rejection + EMA)
+// ========================================
+void updateDistanceFilter() {
+  float raw = readDistance();
 
-  for (int i = 0; i < 5; i++) {
-    float d = getDistanceCM();
+  // Store latest reading
+  readings[bufferIndex] = raw;
+  bufferIndex = (bufferIndex + 1) % SAMPLES;
 
-    if (d > 2 && d < SENSOR_TO_BOTTOM_CM + 5) {
-      sum += d;
-      validCount++;
+  if (filled < SAMPLES) {
+    filled++;
+  }
+
+  if (filled < SAMPLES) {
+    return;
+  }
+
+  // Collect valid samples
+  float sorted[SAMPLES];
+  int count = 0;
+
+  for (int i = 0; i < SAMPLES; i++) {
+    if (!isnan(readings[i])) {
+      sorted[count++] = readings[i];
     }
-
-    delay(40);
   }
 
-  if (validCount == 0) {
-    return SENSOR_TO_BOTTOM_CM;
+  if (count < MIN_VALID) {
+    if (consecutiveErrors < SENSOR_ERROR_THRESHOLD) {
+      consecutiveErrors++;
+    }
+    Serial.println("ERROR: Insufficient readings");
+    return;
   }
 
-  return sum / validCount;
+  // Sort samples
+  for (int i = 0; i < count - 1; i++) {
+    for (int j = i + 1; j < count; j++) {
+      if (sorted[i] > sorted[j]) {
+        float temp = sorted[i];
+        sorted[i] = sorted[j];
+        sorted[j] = temp;
+      }
+    }
+  }
+
+  // Calculate median
+  float median;
+  if (count % 2 == 0) {
+    median = (sorted[count / 2 - 1] + sorted[count / 2]) / 2.0;
+  } else {
+    median = sorted[count / 2];
+  }
+
+  // Reject outliers
+  float sum = 0;
+  int accepted = 0;
+
+  for (int i = 0; i < count; i++) {
+    if (fabs(sorted[i] - median) <= OUTLIER_LIMIT) {
+      sum += sorted[i];
+      accepted++;
+    }
+  }
+
+  if (accepted < MIN_VALID) {
+    if (consecutiveErrors < SENSOR_ERROR_THRESHOLD) {
+      consecutiveErrors++;
+    }
+    Serial.println("ERROR: Unstable readings");
+    return;
+  }
+
+  float average = sum / accepted;
+
+  // Slow exponential smoothing
+  if (isnan(filteredDistance)) {
+    filteredDistance = average;
+  } else {
+    filteredDistance = ALPHA * average + (1.0 - ALPHA) * filteredDistance;
+  }
+
+  consecutiveErrors = 0;
+
+  // Display results
+  Serial.print("Raw: ");
+  if (isnan(raw)) {
+    Serial.print("Invalid");
+  } else {
+    Serial.print(raw, 2);
+  }
+
+  Serial.print(" | Median: ");
+  Serial.print(median, 2);
+
+  Serial.print(" | Filtered: ");
+  Serial.print(filteredDistance, 1);
+  Serial.println(" cm");
 }
 
-void buzzerAlert() {
-  tone(BUZZER_PIN, 2000);
-  delay(700);
-  noTone(BUZZER_PIN);
-}
-
-void motorOnPosition() {
-  tankServo.write(0);
-}
-
-void motorOffPosition() {
-  tankServo.write(90);
+// ========================================
+// WiFi & HTTPS Helpers
+// ========================================
+void onWiFiEvent(WiFiEvent_t event, WiFiEventInfo_t info) {
+  if (event == ARDUINO_EVENT_WIFI_STA_GOT_IP) {
+    Serial.print("\nWiFi connected! IP Address: ");
+    Serial.println(WiFi.localIP());
+  } else if (event == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) {
+    Serial.print("\nWiFi disconnected (reason=");
+    Serial.print(info.wifi_sta_disconnected.reason);
+    Serial.println(")");
+  }
 }
 
 void setupWiFi() {
@@ -248,79 +230,216 @@ void setupWiFi() {
   Serial.println(ssid);
 
   WiFi.mode(WIFI_STA);
-  WiFi.begin(ssid, password);
-  WiFi.hostname(hostname);
+  WiFi.setHostname(hostname);
+  WiFi.setSleep(false);
+  WiFi.setAutoReconnect(true);
+  WiFi.onEvent(onWiFiEvent);
 
-  while (WiFi.status() != WL_CONNECTED) {
+  WiFi.begin(ssid, password);
+  // ESP32-C3 (especially SuperMini) often fails to connect at default 19.5 dBm TX power
+  WiFi.setTxPower(WIFI_POWER_8_5dBm);
+
+  unsigned long startAttempt = millis();
+  while (WiFi.status() != WL_CONNECTED && millis() - startAttempt < 15000) {
     delay(500);
     Serial.print(".");
   }
 
   Serial.println();
-  Serial.println("WiFi connected");
-  Serial.print("IP Address: ");
-  Serial.println(WiFi.localIP());
+  if (WiFi.status() != WL_CONNECTED) {
+    Serial.println("WiFi connection timed out. Scanning visible 2.4 GHz networks...");
+    WiFi.disconnect(false);
+    delay(100);
+    int n = WiFi.scanNetworks();
+    if (n <= 0) {
+      Serial.println("No 2.4 GHz WiFi networks found!");
+    } else {
+      for (int i = 0; i < n; i++) {
+        Serial.print("  ");
+        Serial.print(WiFi.SSID(i));
+        Serial.print(" (RSSI: ");
+        Serial.print(WiFi.RSSI(i));
+        Serial.println(" dBm)");
+      }
+    }
+    WiFi.scanDelete();
+
+    WiFi.begin(ssid, password);
+    WiFi.setTxPower(WIFI_POWER_8_5dBm);
+  }
 }
 
-void setupOTA() {
-  ArduinoOTA.setHostname(hostname);
-  ArduinoOTA.setPassword("iotempower");
-
-  ArduinoOTA.onStart([]() {
-    Serial.println("OTA update started");
-  });
-
-  ArduinoOTA.onEnd([]() {
-    Serial.println("\nOTA update complete");
-  });
-
-  ArduinoOTA.onProgress([](unsigned int progress, unsigned int total) {
-    Serial.printf("OTA Progress: %u%%\r", progress / (total / 100));
-  });
-
-  ArduinoOTA.onError([](ota_error_t error) {
-    Serial.printf("OTA Error[%u]\n", error);
-  });
-
-  ArduinoOTA.begin();
-  Serial.println("OTA Ready");
-}
-
-void reconnectMQTT() {
-  static unsigned long lastAttempt = 0;
-
-  if (millis() - lastAttempt < 5000) {
+void ensureWiFiConnected() {
+  if (WiFi.status() == WL_CONNECTED) {
     return;
   }
 
-  lastAttempt = millis();
+  static unsigned long lastReconnectAttempt = 0;
+  unsigned long now = millis();
 
-  Serial.print("Connecting to MQTT... ");
-
-  String clientId = "WaterTankD1Mini-";
-  clientId += String(random(0xffff), HEX);
-
-  if (client.connect(clientId.c_str())) {
-    Serial.println("connected");
-  } else {
-    Serial.print("failed, rc=");
-    Serial.println(client.state());
+  if (now - lastReconnectAttempt >= 15000) {
+    lastReconnectAttempt = now;
+    Serial.println("WiFi disconnected, attempting reconnect...");
+    WiFi.disconnect(false);
+    delay(100);
+    WiFi.begin(ssid, password);
+    WiFi.setTxPower(WIFI_POWER_8_5dBm);
   }
 }
 
-void publishTankStatus(float distance, float waterHeight, int level, String status, bool redConfirmed) {
-  if (!client.connected()) {
-    return;
+bool sendJsonPost(WiFiClient& transport, const char* payload) {
+  HTTPClient http;
+  http.setTimeout(8000);
+  http.setReuse(false);
+
+  if (!http.begin(transport, dashboard_url)) {
+    Serial.println("HTTP begin failed");
+    return false;
   }
 
-  String payload = "{";
-  payload += "\"distance_cm\":" + String(distance, 2) + ",";
-  payload += "\"water_height_cm\":" + String(waterHeight, 2) + ",";
-  payload += "\"level\":" + String(level) + ",";
-  payload += "\"status\":\"" + status + "\",";
-  payload += "\"red_sensor_confirmed\":\"" + String(redConfirmed ? "WATER_DETECTED" : "NO_WATER") + "\",";
-  payload += "\"motor\":\"" + String(motorOn ? "ON" : "OFF") + "\"";
-  payload += "}";
+  http.addHeader("Content-Type", "application/json");
+  if (api_key[0] != '\0') {
+    http.addHeader("X-API-Key", api_key);
+  }
 
-  client.publish(mqtt_topic, payload.c_str());
+  int httpCode = http.POST((uint8_t*)payload, strlen(payload));
+  http.end();
+
+  if (httpCode >= 200 && httpCode < 300) {
+    Serial.print("POST OK (");
+    Serial.print(httpCode);
+    Serial.print(") -> ");
+    Serial.println(payload);
+    return true;
+  }
+
+  Serial.print("POST failed, HTTP code=");
+  Serial.println(httpCode);
+  if (httpCode == 401) {
+    Serial.println("Check that API_KEY in secrets.h matches Render's API_KEY!");
+  }
+  return false;
+}
+
+bool postTankStatus(float distance, float waterHeight, int level, const char* status) {
+  if (WiFi.status() != WL_CONNECTED) {
+    Serial.println("WiFi not connected; skipping POST");
+    return false;
+  }
+
+  if (isnan(distance) || isinf(distance)) {
+    distance = 0.0f;
+  }
+  if (isnan(waterHeight) || isinf(waterHeight)) {
+    waterHeight = 0.0f;
+  }
+
+  char payload[256];
+  snprintf(
+      payload,
+      sizeof(payload),
+      "{\"distance_cm\":%.2f,\"water_height_cm\":%.2f,\"level\":%d,"
+      "\"status\":\"%s\",\"red_sensor_confirmed\":\"NO_WATER\",\"motor\":\"OFF\"}",
+      distance,
+      waterHeight,
+      level,
+      status);
+
+  if (strncmp(dashboard_url, "https://", 8) == 0) {
+    WiFiClientSecure secureClient;
+    // Encrypts TLS to Render without requiring NTP root CA verification
+    secureClient.setInsecure();
+    return sendJsonPost(secureClient, payload);
+  }
+
+  WiFiClient plainClient;
+  return sendJsonPost(plainClient, payload);
+}
+
+// ========================================
+// Setup
+// ========================================
+void setup() {
+  Serial.begin(115200);
+
+  pinMode(TRIG_PIN, OUTPUT);
+  pinMode(ECHO_PIN, INPUT);
+  digitalWrite(TRIG_PIN, LOW);
+
+  for (int i = 0; i < SAMPLES; i++) {
+    readings[i] = NAN;
+  }
+
+  delay(1000);
+  Serial.println();
+  Serial.println("Water Level - ESP32-C3 + SR04M-2 (Slow Filter + Direct HTTPS)");
+  Serial.print("Target URL: ");
+  Serial.println(dashboard_url);
+
+  setupWiFi();
+
+  unsigned long now = millis();
+  lastSampleTime = now;
+  lastPublishTime = now;
+
+  Serial.println("Setup complete");
+}
+
+// ========================================
+// Main loop
+// ========================================
+void loop() {
+  ensureWiFiConnected();
+
+  unsigned long now = millis();
+
+  // Sample SR04M-2 at fixed interval
+  if (now - lastSampleTime >= SAMPLE_DELAY) {
+    lastSampleTime = now;
+    updateDistanceFilter();
+  }
+
+  // Send latest filtered reading to Render dashboard via HTTPS POST
+  if (now - lastPublishTime >= PUBLISH_INTERVAL) {
+    lastPublishTime = now;
+
+    // Wait for initial rolling buffer warm-up
+    if (filled < SAMPLES) {
+      return;
+    }
+
+    if (consecutiveErrors >= SENSOR_ERROR_THRESHOLD) {
+      float reportedDistance = isnan(filteredDistance) ? 0.0f : filteredDistance;
+      postTankStatus(reportedDistance, 0.0f, 0, "SENSOR_ERROR");
+      return;
+    }
+
+    if (isnan(filteredDistance)) {
+      return;
+    }
+
+    float waterHeight = SENSOR_TO_BOTTOM_CM - filteredDistance;
+    if (waterHeight < 0.0f) {
+      waterHeight = 0.0f;
+    }
+    if (waterHeight > FULL_WATER_HEIGHT_CM) {
+      waterHeight = FULL_WATER_HEIGHT_CM;
+    }
+
+    int waterLevel = 0;
+    if (FULL_WATER_HEIGHT_CM > 0.0f) {
+      waterLevel = (int)lroundf((waterHeight / FULL_WATER_HEIGHT_CM) * 100.0f);
+      if (waterLevel < 0) waterLevel = 0;
+      if (waterLevel > 100) waterLevel = 100;
+    }
+
+    const char* status = "NORMAL";
+    if (waterHeight >= FULL_WATER_HEIGHT_CM) {
+      status = "TARGET_FULL_STABLE";
+    } else if (waterHeight <= LOW_WATER_HEIGHT_CM) {
+      status = "LOW_STABLE";
+    }
+
+    postTankStatus(filteredDistance, waterHeight, waterLevel, status);
+  }
 }

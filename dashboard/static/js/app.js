@@ -1,149 +1,232 @@
-// Dashboard State
+// Smart Water Tank iOS PWA Client
 const state = {
     history: [],
-    maxHistoryPoints: 60,
-    updateCount: 0,
+    maxHistoryPoints: 120,
+    lastTimestamp: null,
     chart: null,
     pollInterval: null
 };
 
-// Initialize dashboard
+const STATUS_LABELS = {
+    NORMAL: 'Normal',
+    TARGET_FULL_STABLE: 'Tank Full',
+    LOW_STABLE: 'Low Water',
+    FULL_RED_SENSOR_CONFIRMED: 'Overflow Alert',
+    SENSOR_ERROR: 'Sensor Error',
+    UNKNOWN: 'Waiting'
+};
+
 document.addEventListener('DOMContentLoaded', () => {
-    console.log('🚀 Dashboard initialized');
+    registerServiceWorker();
+    setupIOSInstallBanner();
+    setupRefreshButton();
     initChart();
-    startPolling();
+    loadInitialHistory().then(() => startPolling());
 });
 
-// Poll API for latest status
-function startPolling() {
-    // Poll immediately
-    fetchStatus();
-    
-    // Then poll every 500ms for updates
-    state.pollInterval = setInterval(fetchStatus, 500);
+// Register Service Worker for PWA install & fast shell startup
+function registerServiceWorker() {
+    if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('/sw.js').catch(() => {});
+    }
 }
+
+// Show compact Add-to-Home-Screen guide only on iOS Safari when not yet installed
+function setupIOSInstallBanner() {
+    const banner = document.getElementById('ios-install-banner');
+    const dismissBtn = document.getElementById('dismiss-install');
+    if (!banner || !dismissBtn) return;
+
+    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
+    const isStandalone = window.navigator.standalone === true ||
+        window.matchMedia('(display-mode: standalone)').matches;
+    const dismissed = localStorage.getItem('wt_ios_install_dismissed') === '1';
+
+    if (isIOS && !isStandalone && !dismissed) {
+        banner.classList.remove('hidden');
+    }
+
+    dismissBtn.addEventListener('click', () => {
+        banner.classList.add('hidden');
+        localStorage.setItem('wt_ios_install_dismissed', '1');
+    });
+}
+
+function setupRefreshButton() {
+    const btn = document.getElementById('refresh-btn');
+    if (!btn) return;
+    btn.addEventListener('click', async () => {
+        btn.classList.add('spinning');
+        await fetchStatus();
+        setTimeout(() => btn.classList.remove('spinning'), 600);
+    });
+}
+
+async function loadInitialHistory() {
+    try {
+        const res = await fetch('/api/history', { cache: 'no-store' });
+        if (!res.ok) return;
+        const json = await res.json();
+        if (Array.isArray(json.history) && json.history.length > 0) {
+            state.history = json.history.slice(-state.maxHistoryPoints).map((item) => ({
+                level: Number(item.level ?? 0),
+                distance: Number(item.distance ?? 0),
+                timestamp: new Date(item.timestamp)
+            }));
+            state.lastTimestamp = json.history[json.history.length - 1].timestamp;
+            updateChart();
+        }
+    } catch (err) {
+        console.warn('History fetch skipped:', err);
+    }
+}
+
+function startPolling() {
+    fetchStatus();
+    state.pollInterval = setInterval(fetchStatus, 2000);
+}
+
+// Immediately refresh when returning to the iPhone app from background
+document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+        loadInitialHistory().then(() => fetchStatus());
+    }
+});
 
 async function fetchStatus() {
     try {
-        const response = await fetch('/api/status');
+        const response = await fetch('/api/status', { cache: 'no-store' });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const data = await response.json();
         updateDashboard(data);
     } catch (error) {
-        console.error('❌ Fetch error:', error);
-        updateMQTTStatus(false);
+        console.error('Fetch error:', error);
+        updateConnectionPill(false, false, null);
     }
 }
 
-// Update all dashboard elements
 function updateDashboard(data) {
-    // Update MQTT connection status
-    updateMQTTStatus(data.connected);
-    
-    if (data.timestamp) {
-        state.updateCount++;
-        
-        // Add to history
-        addToHistory({
-            level: data.waterLevel,
-            distance: data.distance,
-            timestamp: new Date(data.timestamp)
-        });
-        
-        // Update gauge
-        updateGauge(data.waterLevel);
-        
-        // Update status badge
-        updateStatusBadge(data.status);
-        
-        // Update all values
-        document.getElementById('water-level').textContent = `${data.waterLevel}%`;
-        document.getElementById('distance-value').textContent = `${data.distance.toFixed(1)} cm`;
-        document.getElementById('water-height-value').textContent = `${data.waterHeight.toFixed(2)} cm`;
-        document.getElementById('motor-value').textContent = data.motor;
-        document.getElementById('red-sensor-value').textContent = data.redSensorConfirmed;
-        document.getElementById('last-update').textContent = formatTime(new Date(data.timestamp));
-        document.getElementById('footer-time').textContent = formatTime(new Date(data.timestamp));
-        
-        // Update stats
-        document.getElementById('stat-level').textContent = data.waterLevel;
-        document.getElementById('stat-distance').textContent = data.distance.toFixed(1);
-        document.getElementById('stat-motor').textContent = data.motor;
-        document.getElementById('stat-updates').textContent = state.updateCount;
-        
-        // Update raw data
-        document.getElementById('raw-data').textContent = JSON.stringify(data, null, 2);
-        
-        // Update red sensor status styling
-        const redSensorRow = document.getElementById('red-sensor-status');
-        if (data.redSensorConfirmed === 'WATER_DETECTED') {
-            redSensorRow.classList.add('alert');
-            redSensorRow.style.background = '#f8d7da';
-            redSensorRow.style.borderLeftColor = '#dc3545';
-        } else {
-            redSensorRow.classList.remove('alert');
-            redSensorRow.style.background = 'transparent';
-            redSensorRow.style.borderLeftColor = 'transparent';
-        }
-        
-        // Update chart
-        updateChart();
-    }
-}
+    const connected = Boolean(data.connected);
+    const sensorOnline = Boolean(data.sensorOnline);
+    const ageSec = data.lastUpdateAgeSec;
 
-// Update gauge visualization
-function updateGauge(level) {
-    const arc = document.getElementById('gauge-arc');
-    const circumference = 314; // 2 * π * 50 (approximate for SVG path)
-    const progress = (level / 100) * circumference;
-    arc.style.strokeDasharray = `${progress}, ${circumference}`;
-    
-    // Change color based on level
-    if (level < 30) {
-        arc.style.stroke = '#dc3545'; // Red
-    } else if (level < 70) {
-        arc.style.stroke = '#ffc107'; // Yellow
+    updateConnectionPill(connected, sensorOnline, ageSec);
+
+    const level = clamp(Math.round(Number(data.waterLevel ?? 0)), 0, 100);
+    const distance = Number(data.distance ?? 0);
+    const waterHeight = Number(data.waterHeight ?? 0);
+    const status = String(data.status || 'UNKNOWN');
+    const motor = String(data.motor || 'OFF');
+    const redSensor = String(data.redSensorConfirmed || 'NO_WATER');
+    const updates = Number(data.updateCount ?? 0);
+
+    // Update tank visual & bar
+    updateTankVisual(level, waterHeight, data.timestamp);
+    updateStatusBadge(status);
+
+    // Update metric tiles
+    document.getElementById('water-level').textContent = `${level}%`;
+    document.getElementById('water-height-value').textContent = `${waterHeight.toFixed(1)} cm`;
+    document.getElementById('distance-value').textContent = `${distance.toFixed(1)} cm`;
+    document.getElementById('motor-value').textContent = motor;
+    document.getElementById('stat-updates').textContent = updates;
+
+    const redEl = document.getElementById('red-sensor-value');
+    const redTile = document.getElementById('red-sensor-tile');
+    if (redSensor === 'WATER_DETECTED') {
+        redEl.textContent = 'Overflow!';
+        redTile.classList.add('alert');
     } else {
-        arc.style.stroke = '#28a745'; // Green
+        redEl.textContent = 'Clear';
+        redTile.classList.remove('alert');
     }
+
+    if (data.timestamp) {
+        const tsDate = new Date(data.timestamp);
+        document.getElementById('last-update').textContent = formatTime(tsDate);
+        document.getElementById('header-updated').textContent =
+            ageSec === null || ageSec === undefined
+                ? `Updated ${formatTime(tsDate)}`
+                : ageSec <= 3
+                    ? 'Updated just now'
+                    : `Updated ${formatAge(ageSec)} ago`;
+
+        // Append to chart ONLY when a new sensor message arrives
+        if (data.timestamp !== state.lastTimestamp) {
+            state.lastTimestamp = data.timestamp;
+            state.history.push({
+                level,
+                distance,
+                timestamp: tsDate
+            });
+            if (state.history.length > state.maxHistoryPoints) {
+                state.history.shift();
+            }
+            updateChart();
+        }
+    }
+
+    document.getElementById('raw-data').textContent = JSON.stringify(data, null, 2);
 }
 
-// Update status badge
+function updateTankVisual(level, waterHeight, hasTimestamp) {
+    const frame = document.getElementById('tank-frame');
+    const water = document.getElementById('tank-water');
+    const barFill = document.getElementById('level-bar-fill');
+    const sublabel = document.getElementById('tank-sublabel');
+
+    water.style.height = `${level}%`;
+    barFill.style.width = `${level}%`;
+
+    frame.classList.remove('level-low', 'level-mid', 'level-high');
+    if (level < 20) {
+        frame.classList.add('level-low');
+        barFill.style.background = 'linear-gradient(90deg, #f87171, #dc2626)';
+    } else if (level < 45) {
+        frame.classList.add('level-mid');
+        barFill.style.background = 'linear-gradient(90deg, #fbbf24, #d97706)';
+    } else {
+        frame.classList.add('level-high');
+        barFill.style.background = 'linear-gradient(90deg, #38bdf8, #0284c7)';
+    }
+
+    sublabel.textContent = hasTimestamp ? `${waterHeight.toFixed(1)} cm water` : 'Waiting for sensor';
+}
+
 function updateStatusBadge(status) {
     const badge = document.getElementById('status-badge');
-    badge.textContent = status;
+    badge.textContent = STATUS_LABELS[status] || status;
     badge.className = `status-badge ${status}`;
 }
 
-// Update MQTT connection status
-function updateMQTTStatus(connected) {
-    const dot = document.getElementById('mqtt-status');
+function updateConnectionPill(connected, sensorOnline, ageSec) {
+    const pill = document.getElementById('connection-pill');
     const text = document.getElementById('mqtt-text');
-    
-    if (connected) {
-        dot.className = 'status-dot connected';
-        text.textContent = 'MQTT Connected';
-        text.style.color = '#28a745';
+
+    if (!connected) {
+        pill.className = 'connection-pill disconnected';
+        text.textContent = 'Offline';
+    } else if (sensorOnline) {
+        pill.className = 'connection-pill live';
+        text.textContent = 'Live';
+    } else if (ageSec !== null && ageSec !== undefined) {
+        pill.className = 'connection-pill stale';
+        text.textContent = 'Sensor Stale';
     } else {
-        dot.className = 'status-dot disconnected';
-        text.textContent = 'MQTT Disconnected';
-        text.style.color = '#dc3545';
+        pill.className = 'connection-pill stale';
+        text.textContent = 'Waiting';
     }
 }
 
-// Add data point to history
-function addToHistory(point) {
-    state.history.push(point);
-    
-    // Keep only last N points
-    if (state.history.length > state.maxHistoryPoints) {
-        state.history.shift();
-    }
-}
-
-// Initialize chart
 function initChart() {
-    const ctx = document.getElementById('historyChart').getContext('2d');
-    
+    if (typeof Chart === 'undefined') return;
+    const canvas = document.getElementById('historyChart');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const isDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+    const gridColor = isDark ? 'rgba(148, 163, 184, 0.14)' : 'rgba(15, 23, 42, 0.08)';
+    const tickColor = isDark ? '#94a3b8' : '#64748b';
+
     state.chart = new Chart(ctx, {
         type: 'line',
         data: {
@@ -152,29 +235,26 @@ function initChart() {
                 {
                     label: 'Water Level (%)',
                     data: [],
-                    borderColor: '#667eea',
-                    backgroundColor: 'rgba(102, 126, 234, 0.1)',
-                    borderWidth: 2,
+                    borderColor: '#0ea5e9',
+                    backgroundColor: 'rgba(14, 165, 233, 0.16)',
+                    borderWidth: 2.5,
                     fill: true,
-                    tension: 0.4,
-                    pointRadius: 3,
-                    pointBackgroundColor: '#667eea',
-                    pointBorderColor: '#fff',
-                    pointBorderWidth: 2,
+                    tension: 0.35,
+                    pointRadius: 0,
+                    pointHitRadius: 12,
                     yAxisID: 'y'
                 },
                 {
                     label: 'Distance (cm)',
                     data: [],
-                    borderColor: '#764ba2',
-                    backgroundColor: 'rgba(118, 75, 162, 0.1)',
-                    borderWidth: 2,
-                    fill: true,
-                    tension: 0.4,
-                    pointRadius: 3,
-                    pointBackgroundColor: '#764ba2',
-                    pointBorderColor: '#fff',
-                    pointBorderWidth: 2,
+                    borderColor: '#8b5cf6',
+                    backgroundColor: 'transparent',
+                    borderWidth: 1.8,
+                    borderDash: [4, 4],
+                    fill: false,
+                    tension: 0.35,
+                    pointRadius: 0,
+                    pointHitRadius: 12,
                     yAxisID: 'y1'
                 }
             ]
@@ -182,82 +262,59 @@ function initChart() {
         options: {
             responsive: true,
             maintainAspectRatio: false,
-            interaction: {
-                mode: 'index',
-                intersect: false
-            },
+            interaction: { mode: 'index', intersect: false },
             plugins: {
                 legend: {
                     display: true,
                     position: 'top',
                     labels: {
+                        color: tickColor,
                         usePointStyle: true,
-                        padding: 15,
-                        font: {
-                            size: 12,
-                            weight: '600'
-                        }
+                        boxWidth: 8,
+                        padding: 14,
+                        font: { size: 12, weight: '600' }
                     }
-                },
-                filler: {
-                    propagate: true
                 }
             },
             scales: {
                 y: {
                     type: 'linear',
-                    display: true,
                     position: 'left',
-                    title: {
-                        display: true,
-                        text: 'Water Level (%)',
-                        font: { weight: 'bold' }
-                    },
                     min: 0,
-                    max: 100
+                    max: 100,
+                    ticks: { color: tickColor, callback: (v) => `${v}%` },
+                    grid: { color: gridColor }
                 },
                 y1: {
                     type: 'linear',
-                    display: true,
                     position: 'right',
-                    title: {
-                        display: true,
-                        text: 'Distance (cm)',
-                        font: { weight: 'bold' }
-                    },
-                    grid: {
-                        drawOnChartArea: false
-                    }
+                    ticks: { color: tickColor, callback: (v) => `${v} cm` },
+                    grid: { drawOnChartArea: false }
                 },
                 x: {
-                    title: {
-                        display: true,
-                        text: 'Time',
-                        font: { weight: 'bold' }
-                    }
+                    ticks: { color: tickColor, maxTicksLimit: 6 },
+                    grid: { display: false }
                 }
             }
         }
     });
 }
 
-// Update chart with new data
 function updateChart() {
     if (!state.chart) return;
-    
-    // Update labels (times)
-    state.chart.data.labels = state.history.map(point => 
-        formatTime(point.timestamp)
-    );
-    
-    // Update data
-    state.chart.data.datasets[0].data = state.history.map(point => point.level);
-    state.chart.data.datasets[1].data = state.history.map(point => point.distance);
-    
-    state.chart.update('none'); // Update without animation for smooth real-time
+    state.chart.data.labels = state.history.map((pt) => formatTime(pt.timestamp));
+    state.chart.data.datasets[0].data = state.history.map((pt) => pt.level);
+    state.chart.data.datasets[1].data = state.history.map((pt) => pt.distance);
+    state.chart.update('none');
+
+    const subtitle = document.getElementById('history-subtitle');
+    if (subtitle) {
+        subtitle.textContent = state.history.length > 0
+            ? `Showing ${state.history.length} recent readings`
+            : 'Waiting for readings';
+    }
 }
 
-// Format time for display
 function formatTime(date) {
     return date.toLocaleTimeString('en-US', {
         hour: '2-digit',
@@ -267,11 +324,18 @@ function formatTime(date) {
     });
 }
 
-// Cleanup on page unload
-window.addEventListener('beforeunload', () => {
-    if (state.pollInterval) {
-        clearInterval(state.pollInterval);
-    }
-});
+function formatAge(seconds) {
+    if (seconds < 60) return `${seconds}s`;
+    const mins = Math.floor(seconds / 60);
+    if (mins < 60) return `${mins}m`;
+    const hrs = Math.floor(mins / 60);
+    return `${hrs}h`;
+}
 
-console.log('✅ Dashboard app loaded');
+function clamp(val, min, max) {
+    return Math.min(max, Math.max(min, val));
+}
+
+window.addEventListener('beforeunload', () => {
+    if (state.pollInterval) clearInterval(state.pollInterval);
+});
