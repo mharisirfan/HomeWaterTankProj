@@ -12,5 +12,7 @@ services:
         value: "3.11.11"
       - key: API_KEY
         generateValue: true
+      - key: VIEWER_KEY
+        generateValue: true
       - key: SENSOR_STALE_SECONDS
         value: "30"

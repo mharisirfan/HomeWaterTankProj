@@ -80,7 +80,7 @@
                                 <div class="wave wave-front"></div>
                             </div>
                             <div class="tank-overlay">
-                                <div class="tank-percent" id="water-level">0%</div>
+                                <div class="tank-percent" id="water-level">—</div>
                                 <div class="tank-sub" id="tank-sublabel">No reading yet</div>
                             </div>
                         </div>
@@ -101,12 +101,13 @@
                         <div class="metrics-grid">
                             <div class="metric-tile">
                                 <span class="metric-label">Water Height</span>
-                                <span class="metric-value" id="water-height-value">0.0 cm</span>
+                                <span class="metric-value" id="water-height-value">—</span>
                             </div>
                             <div class="metric-tile">
                                 <span class="metric-label">Distance to Water</span>
-                                <span class="metric-value" id="distance-value">0.0 cm</span>
+                                <span class="metric-value" id="distance-value">—</span>
                             </div>
+{% if show_motor %}
                             <div class="metric-tile">
                                 <span class="metric-label">Pump Motor</span>
                                 <span class="metric-value" id="motor-value">OFF</span>
@@ -115,6 +116,7 @@
                                 <span class="metric-label">Overflow Sensor</span>
                                 <span class="metric-value" id="red-sensor-value">Clear</span>
                             </div>
+                            {% endif %}
                         </div>
                     </div>
                 </div>

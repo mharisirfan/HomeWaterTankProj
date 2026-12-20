@@ -1,6 +1,5 @@
-const CACHE_NAME = 'water-tank-pwa-v1';
+const CACHE_NAME = 'water-tank-pwa-v2';
 const SHELL_ASSETS = [
-  '/',
   '/manifest.json',
   '/static/css/style.css',
   '/static/js/app.js',
@@ -35,7 +34,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
 
   // Always fetch live API data directly from network
-  if (url.pathname.startsWith('/api/') || event.request.method !== 'GET') {
+  if (event.request.mode === 'navigate' || url.origin !== self.location.origin || url.pathname.startsWith('/api/') || event.request.method !== 'GET') {
     return;
   }
 
