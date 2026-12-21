@@ -65,9 +65,9 @@ function show(d){
   el('mode').textContent=d.simulation?'Simulation':'GPIO 5 · Manual';
   el('mode').className=d.simulation?'':'real';
   el('time').textContent=clock(d.seconds)+' / '+clock(d.limit);
-  el('notice').textContent=d.relay&&stale?'Sensor delayed · OFF after 15s without data':!d.relay&&d.block?'Start blocked · '+d.block:
+  el('notice').textContent=!d.relay&&d.block?'Start blocked · '+d.block:
     d.relay?'Time remaining · '+clock(Math.max(0,d.limit-d.seconds)):'Last stop · '+d.lastStop;
-  el('hint').textContent=d.simulation?'Simulation only. The GPIO stays disabled.':'Bench test only. The command does not verify contact position.';
+  el('hint').textContent=d.simulation?'Simulation only. The GPIO stays disabled.':'Bench test only. Water level and sensor loss will not stop the relay.';
   el('updated').textContent='Controller checked '+new Date().toLocaleTimeString();
   token=(!d.relay&&!d.block)?d.token:'';
   last=Date.now();

@@ -28,14 +28,14 @@ const respond=(i,d)=>calls[i].resolve({ok:true,json:async()=>d});
   ctx.show({...data,relay:true,seconds:8});
   assert.equal(nodes.time.textContent,'00:08 / 01:00');
   assert.equal(nodes.on.disabled,true);
-  ctx.show({...data,sensor:'Sensor error',block:'Sensor error'});
-  assert.equal(nodes.level.textContent,'—');
-  assert.equal(nodes.on.disabled,true);
-  ctx.show({...data,age:7,block:'Waiting for fresh data'});
-  assert.equal(nodes.distance.textContent,'90.0 cm');
-  assert.equal(nodes.on.disabled,true);
-  ctx.show({...data,age:13,block:'Waiting for fresh data'});
+  for (const status of [{sensor:'Waiting'}, {sensor:'Sensor error'}, {sensor:'Sensor offline'}, {age:7}, {age:13}, {level:100}]) {
+    ctx.show({...data,...status});
+    assert.equal(nodes.on.disabled,false);
+  }
+  ctx.show({...data,age:13,relay:true});
   assert.equal(nodes.distance.textContent,'—');
+  assert.match(nodes.notice.textContent,/Time remaining/);
+  ctx.show({...data,block:'Local stop'});
   assert.equal(nodes.on.disabled,true);
   ctx.show({...data,simulation:false});
   assert.equal(nodes.distance.textContent,'90.0 cm');

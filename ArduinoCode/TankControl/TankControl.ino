@@ -14,10 +14,9 @@
 
 constexpr gpio_num_t RELAY_PIN = GPIO_NUM_5;
 static_assert(MAX_RUN_SECONDS>=1 && MAX_RUN_SECONDS<=3600, "Choose a limit from 1 to 3600 seconds");
-static_assert(HIGH_STOP_PERCENT>=1 && HIGH_STOP_PERCENT<=100, "Invalid high cutoff");
 static_assert(RELAY_PIN!=STOP_PIN || !USE_STOP_SWITCH, "Choose distinct pins");
 WebServer server(80);
-Manual pump(MAX_RUN_SECONDS*1000UL, HIGH_STOP_PERCENT);
+Manual pump(MAX_RUN_SECONDS*1000UL);
 SemaphoreHandle_t lockHandle;
 String bootId;
 SemaphoreHandle_t mdnsLock;
@@ -59,7 +58,7 @@ void sendStatus(int code) {
   uint32_t elapsed = state.running ? millis()-state.started : 0;
   uint32_t now=millis();
   uint32_t age=state.valid?now-state.lastGood:0;
-  const char *block=state.startBlock(now);
+  const char *block=state.blocked();
   xSemaphoreGive(lockHandle);
   char json[512];
   snprintf(json,sizeof(json),

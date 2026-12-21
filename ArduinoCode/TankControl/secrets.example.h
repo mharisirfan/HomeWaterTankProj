@@ -7,6 +7,5 @@
 // Bench test only. Keep all six contact terminals empty.
 #define ENABLE_RELAY true   // false for display-only simulation
 #define MAX_RUN_SECONDS 60
-#define HIGH_STOP_PERCENT 95
 #define USE_STOP_SWITCH false
 #define STOP_PIN 4
