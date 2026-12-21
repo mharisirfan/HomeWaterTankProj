@@ -106,13 +106,13 @@ void sensorTask(void *) {
       }
       Reading r;
       bool received=false;
+      const uint32_t start=millis();
       if (uint32_t(addr) && addr!=WiFi.localIP()) {
         WiFiClient client;
         HTTPClient http;
         http.setReuse(false);
         http.setConnectTimeout(900);
         http.setTimeout(1200);
-        const uint32_t start=millis();
         if (http.begin(client,"http://"+addr.toString()+"/reading")) {
           int code=http.GET();
           if (code==200) {
@@ -130,7 +130,8 @@ void sensorTask(void *) {
         failures=0;
         xSemaphoreTake(lockHandle,portMAX_DELAY);
         checkLimits();
-        pump.reading(millis(),r.level,r.distanceMm,r.depthMm);
+        const uint32_t now=millis();
+        pump.reading(now,r.level,r.distanceMm,r.depthMm,r.ageMs+(now-start));
         drive(pump.running);
         xSemaphoreGive(lockHandle);
         Serial.printf("Sensor %s, level %d, distance %.1f cm\n",

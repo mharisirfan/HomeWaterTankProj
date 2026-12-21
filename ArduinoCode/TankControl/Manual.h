@@ -38,7 +38,7 @@ struct Manual {
     if (reason) off(reason);
     else if (uint32_t(now - started) >= limitMs) off("Time limit");
   }
-  void reading(uint32_t now, int pct, int mm, int depth) {
+  void reading(uint32_t now, int pct, int mm, int depth, uint32_t ageMs=0) {
     bool wasReady = !blocked();
     valid = linked && pct >= 0 && pct <= 100 && mm >= 250 && mm <= 6000 &&
             depth >= 0 && depth <= 6000;
@@ -47,7 +47,7 @@ struct Manual {
       level = pct;
       distanceMm = mm;
       depthMm = depth;
-      lastGood = now;
+      lastGood = now - ageMs; // Polling a cached sample must not reset its age.
     }
     if (wasReady && blocked()) ++revision;
     tick(now, linked, stopPressed);

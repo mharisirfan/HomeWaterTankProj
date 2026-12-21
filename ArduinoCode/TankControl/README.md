@@ -12,9 +12,9 @@ This bench version runs on the **relay ESP only**. Keep all six screw terminals 
 
 ## Bench checks
 
-- Check that the relay starts OFF. Put a target in the sensor's valid range so the indicated level is below 95%. Compare distance on the combined page with the sensor’s /reading JSON. The controller polls about every two seconds. The percentage and depth use the sensor's existing calibration.
+- Check that the relay starts OFF. Put a target in the sensor's valid range so the indicated level is below 95%. Compare distance on the combined page with the sensor’s /reading JSON. The controller checks the cached reading about every two seconds. TankLocal triggers the sensor once every 10 seconds. The percentage and depth use the sensor's existing calibration.
 - Tap Turn ON once. Verify the K1 click and the timer, then tap Turn OFF. The UI shows the controller's command only. It has no electrical contact feedback. The original repeating toggle is gone.
-- Tap ON again. Disconnect the sensor board. New starts are blocked after five seconds without an accepted reading. A sensor fault report stops the relay immediately upon receipt. Missing reports stop it at 15 seconds. Controller Wi-Fi loss, a reported level of 95% or higher, and the 60-second runtime limit also command OFF. No condition starts the relay automatically. Verify that reconnection and reset leave it off.
+- Tap ON again. Disconnect the sensor board. New starts require a sample at most five seconds old, so the ON button waits for the next sample during part of each 10-second cycle. OFF remains available. A sensor fault report stops the relay immediately upon receipt. Repeated polls of the same reading do not extend the 15-second cutoff. Controller Wi-Fi loss, a reported level of 95% or higher, and the 60-second runtime limit also command OFF. No condition starts the relay automatically. Verify that reconnection and reset leave it off.
 - Closing the app or losing phone Wi-Fi does not cancel a run. If a command is unconfirmed, check the relay locally. With the screw terminals empty, unplug controller power to end a bench test.
 
 ## Limits

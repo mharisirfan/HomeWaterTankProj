@@ -58,5 +58,15 @@ int main() {
   assert(!m.running && !strcmp(m.lastStop,"Time limit"));
   m.reading(t+61000,0,1500,0);
   assert(!m.running);
+  Manual cached(60000,95);
+  cached.tick(0,true,false);
+  cached.reading(100,50,900,600,100);
+  assert(cached.on(200,cached.revision));
+  cached.reading(9800,50,900,600,9800);
+  assert(cached.startBlock(9800));
+  cached.tick(14999,true,false);
+  assert(cached.running);
+  cached.tick(15000,true,false);
+  assert(!cached.running && !cached.valid);
   puts("Manual interlocks passed");
 }

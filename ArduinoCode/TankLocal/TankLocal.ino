@@ -1,4 +1,4 @@
-// ESP32-C3 + SR04M-2. Local, read-only dashboard. No cloud or broker.
+// ESP32-C3 + SR04M-2. Local, read-only sensor API. No cloud or broker.
 #include <Arduino.h>
 #include <WiFi.h>
 #include <WebServer.h>
@@ -11,7 +11,7 @@ const char* password = STAPSK;
 const char* hostname = "watertank";
 WebServer server(80);
 bool mdnsRunning = false;
-unsigned long lastValidTime = 0;
+
 
 // Hardware Pins (ESP32-C3 + SR04M-2)
 // ========================================
@@ -30,31 +30,14 @@ const float FULL_WATER_HEIGHT_CM = SENSOR_TO_BOTTOM_CM - SENSOR_TO_FULL_CM;
 const float LOW_WATER_HEIGHT_CM = 20.0;   // Low water threshold for LOW_STABLE status (cm)
 
 // ========================================
-// Sensor & Filter Settings
+// Sensor settings
 // ========================================
 const float MIN_DISTANCE = 25.0;
 const float MAX_DISTANCE = 600.0;
-const unsigned long SAMPLE_DELAY = 100;
-
-
-const int SAMPLES = 9;
-const int MIN_VALID = 5;
-const float OUTLIER_LIMIT = 2.0;
-const float ALPHA = 0.05;
-const int SENSOR_ERROR_THRESHOLD = 10;    // Consecutive invalid cycles before SENSOR_ERROR
-
-// ========================================
-// State
-// ========================================
-float readings[SAMPLES];
-int bufferIndex = 0;
-int filled = 0;
-
-float filteredDistance = NAN;
-int consecutiveErrors = 0;
-
-unsigned long lastSampleTime = 0;
-
+constexpr uint32_t SAMPLE_MS = 10000;
+uint32_t lastSampleTime = 0;
+bool sampled = false;
+float distanceCm = NAN;
 
 // Read sensor (SR04M-2)
 // ========================================
@@ -82,108 +65,16 @@ float readDistance() {
 }
 
 // ========================================
-// Sample & Filter (Median + Outlier Rejection + EMA)
-// ========================================
-void updateDistanceFilter() {
-  float raw = readDistance();
-
-  // Store latest reading
-  readings[bufferIndex] = raw;
-  bufferIndex = (bufferIndex + 1) % SAMPLES;
-
-  if (filled < SAMPLES) {
-    filled++;
-  }
-
-  if (filled < SAMPLES) {
-    return;
-  }
-
-  // Collect valid samples
-  float sorted[SAMPLES];
-  int count = 0;
-
-  for (int i = 0; i < SAMPLES; i++) {
-    if (!isnan(readings[i])) {
-      sorted[count++] = readings[i];
-    }
-  }
-
-  if (count < MIN_VALID) {
-    if (consecutiveErrors < SENSOR_ERROR_THRESHOLD) {
-      consecutiveErrors++;
-    }
-    Serial.println("ERROR: Insufficient readings");
-    return;
-  }
-
-  // Sort samples
-  for (int i = 0; i < count - 1; i++) {
-    for (int j = i + 1; j < count; j++) {
-      if (sorted[i] > sorted[j]) {
-        float temp = sorted[i];
-        sorted[i] = sorted[j];
-        sorted[j] = temp;
-      }
-    }
-  }
-
-  // Calculate median
-  float median;
-  if (count % 2 == 0) {
-    median = (sorted[count / 2 - 1] + sorted[count / 2]) / 2.0;
-  } else {
-    median = sorted[count / 2];
-  }
-
-  // Reject outliers
-  float sum = 0;
-  int accepted = 0;
-
-  for (int i = 0; i < count; i++) {
-    if (fabs(sorted[i] - median) <= OUTLIER_LIMIT) {
-      sum += sorted[i];
-      accepted++;
-    }
-  }
-
-  if (accepted < MIN_VALID) {
-    if (consecutiveErrors < SENSOR_ERROR_THRESHOLD) {
-      consecutiveErrors++;
-    }
-    Serial.println("ERROR: Unstable readings");
-    return;
-  }
-
-  float average = sum / accepted;
-
-  // Slow exponential smoothing
-  if (isnan(filteredDistance)) {
-    filteredDistance = average;
-  } else {
-    filteredDistance = ALPHA * average + (1.0 - ALPHA) * filteredDistance;
-  }
-
-  consecutiveErrors = 0;
-  lastValidTime = millis();
-
-  // Display results
-  Serial.print("Raw: ");
-  if (isnan(raw)) {
-    Serial.print("Invalid");
-  } else {
-    Serial.print(raw, 2);
-  }
-
-  Serial.print(" | Median: ");
-  Serial.print(median, 2);
-
-  Serial.print(" | Filtered: ");
-  Serial.print(filteredDistance, 1);
-  Serial.println(" cm");
+void sampleIfDue() {
+  const uint32_t now = millis();
+  if (sampled && uint32_t(now - lastSampleTime) < SAMPLE_MS) return;
+  lastSampleTime = now;
+  sampled = true;
+  distanceCm = readDistance();
+  if (isfinite(distanceCm)) Serial.printf("Distance %.1f cm\n", distanceCm);
+  else Serial.println("Invalid echo");
 }
 
-// ========================================
 // Home Wi-Fi
 // ========================================
 void onWiFiEvent(WiFiEvent_t event, WiFiEventInfo_t info) {
@@ -264,20 +155,21 @@ void ensureWiFiConnected() {
 
 void serveReading() {
   server.sendHeader("Cache-Control", "no-store");
-  if (consecutiveErrors >= SENSOR_ERROR_THRESHOLD) {
-    server.send(200, "application/json", R"({"state":"Sensor error"})");
-    return;
-  }
-  if (!isfinite(filteredDistance) || millis() - lastValidTime > 2000) {
+  const uint32_t age = millis() - lastSampleTime;
+  if (!sampled || age >= SAMPLE_MS) {
     server.send(200, "application/json", R"({"state":"Waiting"})");
     return;
   }
-  float depth = fminf(FULL_WATER_HEIGHT_CM, fmaxf(0, SENSOR_TO_BOTTOM_CM - filteredDistance));
+  if (!isfinite(distanceCm)) {
+    server.send(200, "application/json", R"({"state":"Sensor error"})");
+    return;
+  }
+  float depth = fminf(FULL_WATER_HEIGHT_CM, fmaxf(0, SENSOR_TO_BOTTOM_CM - distanceCm));
   int level = lroundf(100 * depth / FULL_WATER_HEIGHT_CM);
   char json[128];
   snprintf(json, sizeof(json),
-           R"({"state":"Live","distance":%.1f,"depth":%.1f,"level":%d})",
-           filteredDistance, depth, level);
+           R"({"state":"Live","distance":%.1f,"depth":%.1f,"level":%d,"ageMs":%u})",
+           distanceCm, depth, level, unsigned(age));
   server.send(200, "application/json", json);
 }
 
@@ -287,10 +179,6 @@ void setup() {
   pinMode(TRIG_PIN, OUTPUT);
   pinMode(ECHO_PIN, INPUT);
   digitalWrite(TRIG_PIN, LOW);
-
-  for (int i = 0; i < SAMPLES; i++) {
-    readings[i] = NAN;
-  }
 
   delay(1000);
   Serial.println();
@@ -305,6 +193,7 @@ void setup() {
 
 void loop() {
   ensureWiFiConnected();
+  sampleIfDue();
   if (WiFi.status() == WL_CONNECTED) {
     if (!mdnsRunning) {
       static unsigned long lastTry = millis() - 10000UL;
@@ -323,10 +212,5 @@ void loop() {
     mdnsRunning = false;
   }
 
-  unsigned long now = millis();
-  if (now - lastSampleTime >= SAMPLE_DELAY) {
-    lastSampleTime = now;
-    updateDistanceFilter();
-  }
   delay(1);
 }

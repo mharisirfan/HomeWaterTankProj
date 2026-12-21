@@ -53,7 +53,7 @@ const el=id=>document.getElementById(id);
 const clock=s=>String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
 let token='',generation=0,polling=false,pending=false,last=0;
 function show(d){
-  const stale=d.age>5;
+  const stale=d.age>=13;
   const live=d.sensor==='Live'&&!stale;
   el('age').textContent=(live||stale)?'Sensor reading · '+d.age+'s ago':'No valid reading';
   el('link').textContent=stale?'Stale':d.sensor;
@@ -65,7 +65,7 @@ function show(d){
   el('mode').textContent=d.simulation?'Simulation':'GPIO 5 · Manual';
   el('mode').className=d.simulation?'':'real';
   el('time').textContent=clock(d.seconds)+' / '+clock(d.limit);
-  el('notice').textContent=d.relay&&stale?'Sensor delayed · OFF after 15s without data':d.block?'Start blocked · '+d.block:
+  el('notice').textContent=d.relay&&stale?'Sensor delayed · OFF after 15s without data':!d.relay&&d.block?'Start blocked · '+d.block:
     d.relay?'Time remaining · '+clock(Math.max(0,d.limit-d.seconds)):'Last stop · '+d.lastStop;
   el('hint').textContent=d.simulation?'Simulation only. The GPIO stays disabled.':'Bench test only. The command does not verify contact position.';
   el('updated').textContent='Controller checked '+new Date().toLocaleTimeString();
