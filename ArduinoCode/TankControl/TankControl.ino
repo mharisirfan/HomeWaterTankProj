@@ -163,6 +163,7 @@ void setup() {
   }
   if (USE_STOP_SWITCH) pinMode(STOP_PIN,INPUT_PULLUP);
   Serial.begin(115200);
+  Serial.printf("Controller boot, reset reason=%d\n", (int)esp_reset_reason());
   WiFi.mode(WIFI_STA);
   lockHandle=xSemaphoreCreateMutex();
   mdnsLock=xSemaphoreCreateMutex();
@@ -173,11 +174,15 @@ void setup() {
   WiFi.setHostname("tankcontrol");
   WiFi.setSleep(false);
   WiFi.setAutoReconnect(true);
-  WiFi.onEvent([](WiFiEvent_t e) {
-    if (e==ARDUINO_EVENT_WIFI_STA_DISCONNECTED) linkLost=true;
+  WiFi.onEvent([](WiFiEvent_t e, WiFiEventInfo_t info) {
+    if (e==ARDUINO_EVENT_WIFI_STA_DISCONNECTED) {
+      linkLost=true;
+      Serial.printf("WiFi disconnected, reason=%u\n", unsigned(info.wifi_sta_disconnected.reason));
+    }
+    if (e==ARDUINO_EVENT_WIFI_STA_CONNECTED) Serial.println("WiFi associated, waiting for IP");
   });
   WiFi.begin(STASSID,STAPSK);
-  WiFi.setTxPower(WIFI_POWER_8_5dBm);
+
   bootId=String(esp_random(),HEX)+"-"+String(esp_random(),HEX);
   if (xTaskCreate(sensorTask,"readTank",8192,nullptr,1,nullptr)!=pdPASS) {
     Serial.println("Cannot start sensor task");
@@ -195,7 +200,7 @@ void setup() {
 
 void loop() {
   static bool serving=false;
-  static uint32_t retry=0;
+  static uint32_t lastReport=0;
   if (WiFi.status()==WL_CONNECTED) {
     if (!serving) {
       Serial.print("Controller http://");
@@ -217,9 +222,9 @@ void loop() {
       xSemaphoreGive(mdnsLock);
       serving=false;
     }
-    if (millis()-retry>=15000) {
-      retry=millis();
-      WiFi.reconnect();
+    if (millis()-lastReport>=15000) {
+      lastReport=millis();
+      Serial.printf("Waiting for WiFi, status=%d, uptime=%lu s\n", int(WiFi.status()), millis()/1000UL);
     }
   }
   delay(2);
