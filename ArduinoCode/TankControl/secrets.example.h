@@ -2,7 +2,6 @@
 // Save a local copy as secrets.h. Do not commit credentials.
 #define STASSID "YOUR_WIFI_NAME"
 #define STAPSK "YOUR_WIFI_PASSWORD"
-#define DASHBOARD_PASSWORD "CHANGE_ME"  // Set at least 12 characters. Username is tank.
 #define SENSOR_IP ""   // Optional, e.g. "192.168.1.62" if watertank.local fails
 
 // Bench test only. Keep all six contact terminals empty.

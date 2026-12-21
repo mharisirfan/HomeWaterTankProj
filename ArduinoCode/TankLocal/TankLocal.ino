@@ -5,7 +5,6 @@
 #include <ESPmDNS.h>
 #include <math.h>
 #include "secrets.h"
-#include "Dashboard.h"
 
 const char* ssid = STASSID;
 const char* password = STAPSK;
@@ -191,8 +190,9 @@ void onWiFiEvent(WiFiEvent_t event, WiFiEventInfo_t info) {
   if (event == ARDUINO_EVENT_WIFI_STA_GOT_IP) {
     Serial.print("\nWiFi connected! IP Address: ");
     Serial.println(WiFi.localIP());
-    Serial.print("Dashboard: http://");
-    Serial.println(WiFi.localIP());
+    Serial.print("Readings: http://");
+    Serial.print(WiFi.localIP());
+    Serial.println("/reading");
   } else if (event == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) {
     Serial.print("\nWiFi disconnected (reason=");
     Serial.print(info.wifi_sta_disconnected.reason);
@@ -262,11 +262,6 @@ void ensureWiFiConnected() {
   }
 }
 
-void serveDashboard() {
-  server.sendHeader("Cache-Control", "no-store");
-  server.send_P(200, "text/html; charset=utf-8", PAGE);
-}
-
 void serveReading() {
   server.sendHeader("Cache-Control", "no-store");
   if (consecutiveErrors >= SENSOR_ERROR_THRESHOLD) {
@@ -304,7 +299,6 @@ void setup() {
 
   setupWiFi();
 
-  server.on("/", HTTP_GET, serveDashboard);
   server.on("/reading", HTTP_GET, serveReading);
   server.begin();
 }
@@ -319,7 +313,7 @@ void loop() {
         mdnsRunning = MDNS.begin(hostname);
         if (mdnsRunning) {
           MDNS.addService("http", "tcp", 80);
-          Serial.println("Dashboard: http://watertank.local/");
+          Serial.println("Readings: http://watertank.local/reading");
         }
       }
     }

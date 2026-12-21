@@ -13,7 +13,6 @@
 #include "Dashboard.h"
 
 constexpr gpio_num_t RELAY_PIN = GPIO_NUM_5;
-static_assert(sizeof(DASHBOARD_PASSWORD)>=13 && sizeof(DASHBOARD_PASSWORD)<=61, "Set a 12-60 character dashboard password in secrets.h");
 static_assert(MAX_RUN_SECONDS>=1 && MAX_RUN_SECONDS<=3600, "Choose a limit from 1 to 3600 seconds");
 static_assert(HIGH_STOP_PERCENT>=1 && HIGH_STOP_PERCENT<=100, "Invalid high cutoff");
 static_assert(RELAY_PIN!=STOP_PIN || !USE_STOP_SWITCH, "Choose distinct pins");
@@ -48,13 +47,9 @@ void safetyTask(void *) {
   }
 }
 
-bool authorized() {
+void responseHeaders() {
   server.sendHeader("Cache-Control","no-store");
   server.sendHeader("X-Frame-Options","DENY");
-  if (server.header("Authorization").startsWith("Digest ") &&
-      server.authenticate("tank", DASHBOARD_PASSWORD)) return true;
-  server.requestAuthentication(DIGEST_AUTH, "Water tank");
-  return false;
 }
 
 void sendStatus(int code) {
@@ -77,7 +72,7 @@ void sendStatus(int code) {
 }
 
 void command(bool start) {
-  if (!authorized()) return;
+  responseHeaders();
   if (server.header("X-Tank-Control")!="manual") {
     server.send(403,"text/plain","Missing control header");
     return;
@@ -211,9 +206,10 @@ void setup() {
   const char *names[]={"X-Tank-Control","X-Start-Token"};
   server.collectHeaders(names,2);
   server.on("/",HTTP_GET,[](){
-    if (authorized()) server.send_P(200,"text/html; charset=utf-8",PAGE);
+    responseHeaders();
+    server.send_P(200,"text/html; charset=utf-8",PAGE);
   });
-  server.on("/api/status",HTTP_GET,[](){if (authorized()) sendStatus(200);});
+  server.on("/api/status",HTTP_GET,[](){responseHeaders(); sendStatus(200);});
   server.on("/api/motor/on",HTTP_POST,[](){command(true);});
   server.on("/api/motor/off",HTTP_POST,[](){command(false);});
 }
