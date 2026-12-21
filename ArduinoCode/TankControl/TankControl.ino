@@ -152,31 +152,25 @@ void sensorTask(void *) {
   }
 }
 
-static unsigned long lastAttempt;
-
+// Scan once before joining. Only the WiFi library owns reconnects.
 void beginTankWiFi() {
-  WiFi.begin(STASSID, STAPSK);
-  WiFi.setTxPower(WIFI_POWER_8_5dBm);
-  lastAttempt = millis();
-}
-
-void retryTankWiFi(bool scan) {
-  WiFi.disconnect(false);
-  delay(100);
-  if (scan) {
-    Serial.println("WiFi timed out. Scanning for configured network...");
-    int count = WiFi.scanNetworks();
-    bool found = false;
-    for (int i=0; i<count; ++i) {
-      if (WiFi.SSID(i)==STASSID) {
-        Serial.printf("Configured network found, RSSI %d dBm\n", int(WiFi.RSSI(i)));
-        found=true;
-      }
+  delay(800); // Let USB serial attach before the diagnostic scan.
+  if (!WiFi.setTxPower(WIFI_POWER_8_5dBm)) Serial.println("TX power setting failed");
+  Serial.println("Scanning before WiFi connection...");
+  int count = WiFi.scanNetworks();
+  bool found = false;
+  for (int i=0; i<count; ++i) {
+    if (WiFi.SSID(i)==STASSID) {
+      Serial.printf("Configured network found, RSSI %d dBm, channel %d, auth %d\n",
+                    int(WiFi.RSSI(i)), int(WiFi.channel(i)), int(WiFi.encryptionType(i)));
+      found=true;
     }
-    if (!found) Serial.println(count<0 ? "Scan failed" : "Configured network not seen");
-    WiFi.scanDelete();
   }
-  beginTankWiFi();
+  if (!found) Serial.printf("Configured network not seen, scan result=%d (negative means error)\n",count);
+  WiFi.scanDelete();
+  Serial.println("Joining WiFi");
+  if (WiFi.begin(STASSID, STAPSK)==WL_CONNECT_FAILED)
+    Serial.println("Initial WiFi configuration or connection failed");
 }
 
 void setup() {
@@ -209,13 +203,6 @@ void setup() {
     if (e==ARDUINO_EVENT_WIFI_STA_CONNECTED) Serial.println("WiFi associated, waiting for IP");
   });
   beginTankWiFi();
-  while (WiFi.status()!=WL_CONNECTED && millis()-lastAttempt<15000UL) {
-    delay(500);
-    Serial.print(".");
-  }
-  Serial.println();
-  if (WiFi.status()!=WL_CONNECTED) retryTankWiFi(true);
-
   bootId=String(esp_random(),HEX)+"-"+String(esp_random(),HEX);
   if (xTaskCreate(sensorTask,"readTank",8192,nullptr,1,nullptr)!=pdPASS) {
     Serial.println("Cannot start sensor task");
@@ -254,10 +241,6 @@ void loop() {
       mdnsReady=false;
       xSemaphoreGive(mdnsLock);
       serving=false;
-    }
-    if (millis()-lastAttempt>=15000UL && WiFi.status()!=WL_CONNECTED) {
-      Serial.printf("Waiting for WiFi, status=%d, uptime=%lu s\n", int(WiFi.status()), millis()/1000UL);
-      retryTankWiFi(false);
     }
   }
   delay(2);
