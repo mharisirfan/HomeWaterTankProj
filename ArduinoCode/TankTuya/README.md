@@ -93,8 +93,8 @@ Geyser remains unconfigured.
 
 Open **ArduinoCode/TankTuya** as its own VS Code PlatformIO project, not the
 repository's older root PlatformIO project. The two environments build the same
-sketch and use the same private configuration. The C3 SuperMini is configured
-as an ESP32-C3 DevKitM-1 equivalent with 4 MB flash, native USB CDC, and the
+sketch and use the same private configuration. The C3 SuperMini uses its exact Nologo ESP32-C3 Super Mini board definition
+with 4 MB flash, native USB CDC, and the
 dual-app `min_spiffs.csv` partition layout (for a 4 MB board).
 The LynkTuya dependency is pinned to a source commit. The project uses the
 pinned pioarduino platform with Arduino-ESP32 3.3.9 because the library requires
