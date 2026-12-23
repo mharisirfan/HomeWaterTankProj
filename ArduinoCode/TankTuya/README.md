@@ -18,13 +18,26 @@ NIN test. A successful relay response is not proof of pump operation.
    150/30 cm values are examples carried over from TankLocal. Full surface must
    stay within the sensor's reliable range (at least 25 cm).
 4. Upload TankTuya.ino to the tank ESP32. Open serial monitor at 115200 baud.
-   Browse http://tanktuya.local or the printed IP from a phone on the same LAN.
+   Browse http://tank.local or the printed IP from a phone on the same LAN.
 5. Verify sensor readings, simulated ON/OFF, and the 60-second default timeout.
    For a safely enclosed, unloaded bench setup only, change
    ENABLE_TUYA_CONTROL to true and upload again. Target is 192.168.18.20,
    Tuya 3.5, boolean DP 108. Reserve the device IP in your router. Do not use
    the other two v3.4 devices from the scan. Keep the local key private.
    First verify OFF, then test commands without a connected motor.
+
+## iPhone home screen
+Open http://tank.local in Safari on your home LAN, then use Share > Add to
+Home Screen > Open as Web App. Remove the previous tanktuya.local shortcut.
+The web app opens from a Home Screen icon without an App Store subscription.
+If mDNS is unavailable, use the ESP32's printed LAN IP instead.
+
+## Second NIN switch
+The dashboard shows a separate disabled Switch 2 control. It is not linked to
+any device and cannot send commands. When a second switch is paired, obtain its
+own LAN IP, protocol version, local key and verified relay DP before adding its
+independent control state and API routes. Do not reuse switch 1's key or command
+endpoint.
 
 ## Behavior
 - UI displays the last verified relay state, or Unknown. POST responses indicate

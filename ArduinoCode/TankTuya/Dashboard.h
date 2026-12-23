@@ -4,7 +4,7 @@ static const char PAGE[] PROGMEM = R"HTML(<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Water Tank">
+<meta name="apple-mobile-web-app-title" content="Tank">
 <meta name="theme-color" content="#eef4f6">
 <title>Water tank</title>
 <style>
@@ -15,7 +15,7 @@ header,section{display:flex;justify-content:space-between;align-items:center;gap
 h1,h2,p{margin:0}h1{font-size:28px;letter-spacing:-1px}h2{font-size:19px}
 article{background:white;border-radius:23px;padding:20px;margin:16px 0;box-shadow:0 5px 16px #18384b08}
 small,footer,p{font-size:14px;color:#52697a;line-height:1.45}
-#link,#mode{font-weight:600;font-size:13px;color:#863f03;background:#fff1ce;border-radius:14px;padding:6px 10px}
+#link,#mode,.unconfigured{font-weight:600;font-size:13px;color:#863f03;background:#fff1ce;border-radius:14px;padding:6px 10px}
 #link.live{color:#006c52;background:#dcf8ee}
 #mode.real{color:#224763;background:#eef4f6}
 #hero{background:#103349;color:white}
@@ -30,7 +30,7 @@ small,footer,p{font-size:14px;color:#52697a;line-height:1.45}
 #state{font-size:24px}#notice{min-height:24px}
 button{flex:1;border:0;color:white;font:bold 16px system-ui;border-radius:13px;background:#007456;padding:17px 3px;touch-action:manipulation}
 button:disabled{opacity:.35}#off{background:#ba293b}
-#buttons{margin:16px 0}#hint{font-size:13px}footer{text-align:center;font-size:13px}
+#buttons{margin:16px 0}#switch2{margin-top:14px;background:#52697a}#hint{font-size:13px}footer{text-align:center;font-size:13px}
 </style></head>
 <body><main>
 <header><h1>Water tank</h1><span role="status" id="link">Connecting</span></header>
@@ -39,12 +39,17 @@ button:disabled{opacity:.35}#off{background:#ba293b}
 <small>Water depth</small><strong id="depth">—</strong></div>
 <div id="tank"><div id="fill"></div><strong id="level">—</strong></div>
 </section><p id="age">Waiting for tank sensor</p></article>
-<article><header><h2>NIN Wi-Fi switch</h2><span id="mode">Checking</span></header>
+<article><header><h2>NIN switch 1</h2><span id="mode">Checking</span></header>
 <section id="run"><div><small>Reported relay</small><b id="state">Unknown</b></div>
 <div><small>Request time / limit</small><b id="time">—</b></div></section>
 <p id="notice" role="status">Checking controller…</p>
 <section id="buttons"><button id="on" disabled>Turn ON</button><button id="off">Turn OFF</button></section>
 <p id="hint">Manual control only</p></article>
+<article aria-labelledby="switch2-title">
+<header><h2 id="switch2-title">NIN switch 2</h2><span class="unconfigured">Not configured</span></header>
+<section><button id="switch2" type="button" disabled aria-describedby="switch2-hint">Turn ON / OFF</button></section>
+<p id="switch2-hint">Available when the second switch is configured.</p>
+</article>
 <footer id="updated">Home Wi-Fi</footer>
 </main>
 <script>

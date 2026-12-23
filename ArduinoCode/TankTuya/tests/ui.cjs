@@ -1,5 +1,9 @@
 const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');
-const source=fs.readFileSync(__dirname+'/../Dashboard.h','utf8').split('<script>')[1].split('</script>')[0];
+const page=fs.readFileSync(__dirname+'/../Dashboard.h','utf8');
+const source=page.split('<script>')[1].split('</script>')[0];
+assert.match(page,/<button id="switch2" type="button" disabled aria-describedby="switch2-hint">/);
+assert.match(page,/Not configured/);
+assert.doesNotMatch(source,/switch2/);
 const nodes={}, calls=[];
 const ctx={document:{hidden:true,getElementById:id=>nodes[id]??={style:{}},addEventListener(){}},
   setInterval(){},setTimeout,clearTimeout,AbortController,fetch:(url,opts)=>new Promise(resolve=>calls.push({url,opts,resolve}))};
