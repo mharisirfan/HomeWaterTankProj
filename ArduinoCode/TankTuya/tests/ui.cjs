@@ -3,6 +3,8 @@ const page=fs.readFileSync(__dirname+'/../Dashboard.h','utf8');
 const source=page.split('<script>')[1].split('</script>')[0];
 assert.match(page,/<button id="switch2" type="button" disabled aria-describedby="switch2-hint">/);
 assert.match(page,/Not configured/);
+assert.match(page,/<h2>Motor<\/h2>/);
+assert.match(page,/<h2 id="switch2-title">Geyser<\/h2>/);
 assert.doesNotMatch(source,/switch2/);
 const nodes={}, calls=[];
 const ctx={document:{hidden:true,getElementById:id=>nodes[id]??={style:{}},addEventListener(){}},

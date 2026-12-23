@@ -19,7 +19,7 @@ static_assert(SENSOR_TO_BOTTOM_CM>SENSOR_TO_FULL_CM && SENSOR_TO_BOTTOM_CM<=600 
 static_assert(!ENABLE_TUYA_CONTROL || sizeof(TUYA_LOCAL_KEY)==17,"A 16-character local key is required");
 constexpr int TRIG_PIN=4, ECHO_PIN=3;
 constexpr uint32_t SAMPLE_MS=10000;
-constexpr char HOSTNAME[]="tank", RELAY_DP[]="108";
+constexpr char HOSTNAME[]="control", RELAY_DP[]="108";
 IPAddress switchIP(192,168,18,20);
 LynkTuyaDevice<TUYA_V35> nin(switchIP,TUYA_LOCAL_KEY);
 WebServer server(80);
@@ -223,7 +223,7 @@ void loop() {
         mdnsRunning=MDNS.begin(HOSTNAME);
         if (mdnsRunning) {
           MDNS.addService("http","tcp",80);
-          Serial.println("Dashboard: http://tank.local");
+          Serial.println("Dashboard: http://control.local");
         }
       }
     }

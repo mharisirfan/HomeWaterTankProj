@@ -4,9 +4,9 @@ static const char PAGE[] PROGMEM = R"HTML(<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Tank">
+<meta name="apple-mobile-web-app-title" content="Control">
 <meta name="theme-color" content="#eef4f6">
-<title>Water tank</title>
+<title>Control</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#eef4f6;color:#103349;font:16px -apple-system,system-ui,sans-serif;font-variant-numeric:tabular-nums}
@@ -33,20 +33,20 @@ button:disabled{opacity:.35}#off{background:#ba293b}
 #buttons{margin:16px 0}#switch2{margin-top:14px;background:#52697a}#hint{font-size:13px}footer{text-align:center;font-size:13px}
 </style></head>
 <body><main>
-<header><h1>Water tank</h1><span role="status" id="link">Connecting</span></header>
+<header><h1>Control</h1><span role="status" id="link">Connecting</span></header>
 <article id="hero"><section>
 <div><small>Distance to water</small><strong id="distance">—</strong>
 <small>Water depth</small><strong id="depth">—</strong></div>
 <div id="tank"><div id="fill"></div><strong id="level">—</strong></div>
 </section><p id="age">Waiting for tank sensor</p></article>
-<article><header><h2>NIN switch 1</h2><span id="mode">Checking</span></header>
+<article><header><h2>Motor</h2><span id="mode">Checking</span></header>
 <section id="run"><div><small>Reported relay</small><b id="state">Unknown</b></div>
 <div><small>Request time / limit</small><b id="time">—</b></div></section>
 <p id="notice" role="status">Checking controller…</p>
 <section id="buttons"><button id="on" disabled>Turn ON</button><button id="off">Turn OFF</button></section>
 <p id="hint">Manual control only</p></article>
 <article aria-labelledby="switch2-title">
-<header><h2 id="switch2-title">NIN switch 2</h2><span class="unconfigured">Not configured</span></header>
+<header><h2 id="switch2-title">Geyser</h2><span class="unconfigured">Not configured</span></header>
 <section><button id="switch2" type="button" disabled aria-describedby="switch2-hint">Turn ON / OFF</button></section>
 <p id="switch2-hint">Available when the second switch is configured.</p>
 </article>
