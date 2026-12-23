@@ -29,6 +29,7 @@ static_assert(SENSOR_TO_BOTTOM_CM>SENSOR_TO_FULL_CM && SENSOR_TO_BOTTOM_CM<=600 
 static_assert(!ENABLE_TUYA_CONTROL || sizeof(TUYA_LOCAL_KEY)==17,"A 16-character local key is required");
 constexpr int TRIG_PIN=4, ECHO_PIN=3;
 constexpr uint32_t SAMPLE_MS=10000;
+constexpr uint32_t CLOUD_SYNC_MS=2000; // Faster manual control; sensor sampling stays at 10 s.
 constexpr char HOSTNAME[]="control", RELAY_DP[]="108";
 IPAddress switchIP(192,168,18,20);
 LynkTuyaDevice<TUYA_V35> nin(switchIP,TUYA_LOCAL_KEY);
@@ -263,7 +264,7 @@ void tankCloudTask(void *) {
       }
     }
     uint32_t elapsed=millis()-started;
-    vTaskDelay(pdMS_TO_TICKS(elapsed>=10000?1000:10000-elapsed));
+    vTaskDelay(pdMS_TO_TICKS(elapsed>=CLOUD_SYNC_MS?250:CLOUD_SYNC_MS-elapsed));
   }
 }
 #endif
