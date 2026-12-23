@@ -12,6 +12,16 @@
 #include "secrets.h"
 #include "Control.h"
 #include "Dashboard.h"
+#if __has_include("cloud-secrets.h")
+#include "cloud-secrets.h"
+#endif
+#ifndef ENABLE_TANK_CLOUD
+#define ENABLE_TANK_CLOUD 0
+#endif
+#if ENABLE_TANK_CLOUD
+#include <WiFiClientSecure.h>
+#include <HTTPClient.h>
+#endif
 
 static_assert(MAX_RUN_SECONDS>=1 && MAX_RUN_SECONDS<=3600,"Invalid run limit");
 static_assert(SENSOR_TO_BOTTOM_CM>SENSOR_TO_FULL_CM && SENSOR_TO_BOTTOM_CM<=600 &&
@@ -73,7 +83,7 @@ void setupWiFi() {
 }
 void maintainWiFi() {
   if (WiFi.status()==WL_CONNECTED) {
-    if (ENABLE_TUYA_CONTROL && !ntpStarted) {
+    if ((ENABLE_TUYA_CONTROL || ENABLE_TANK_CLOUD) && !ntpStarted) {
       configTime(0,0,"pool.ntp.org","time.google.com");
       ntpStarted=true;
     }
@@ -122,14 +132,16 @@ void tuyaTask(void *) {
 void sampleIfDue() {
   uint32_t now=millis();
   if (sampled && now-lastSample<SAMPLE_MS) return;
-  sampled=true; lastSample=now;
   digitalWrite(TRIG_PIN,LOW); delayMicroseconds(5);
   digitalWrite(TRIG_PIN,HIGH); delayMicroseconds(300);
   digitalWrite(TRIG_PIN,LOW);
   unsigned long duration=pulseIn(ECHO_PIN,HIGH,100000);
   float d=duration/58.0f;
-  distanceCm=(duration && d>=25 && d<=600)?d:NAN;
-  if (isfinite(distanceCm)) Serial.printf("Distance %.1f cm\n",distanceCm);
+  float measured=(duration && d>=25 && d<=600)?d:NAN;
+  xSemaphoreTake(stateLock,portMAX_DELAY);
+  sampled=true; lastSample=now; distanceCm=measured;
+  xSemaphoreGive(stateLock);
+  if (isfinite(measured)) Serial.printf("Distance %.1f cm\n",measured);
   else Serial.println("Invalid echo");
 }
 void reading(float &distance,float &depth,int &level,const char *&sensor,uint32_t &age) {
@@ -147,22 +159,25 @@ void responseHeaders() {
   server.sendHeader("Cache-Control","no-store");
   server.sendHeader("X-Frame-Options","DENY");
 }
-void sendStatus(int code) {
+String makeStatus(bool remote) {
   xSemaphoreTake(stateLock,portMAX_DELAY);
   tickLocked();
   Control s=control;
   uint32_t seconds=s.desiredOn?(millis()-s.started)/1000:0;
-  xSemaphoreGive(stateLock);
   float distance,depth; int level; const char *sensor; uint32_t age;
   reading(distance,depth,level,sensor,age);
-  char json[600];
+  xSemaphoreGive(stateLock);
+  char json[650];
   snprintf(json,sizeof(json),
-    R"({"relay":%s,"pending":%s,"simulation":%s,"seconds":%u,"limit":%u,"age":%u,"sensor":"%s","level":%d,"distance":%.1f,"depth":%.1f,"block":"%s","lastStop":"%s","token":"%s-%u"})",
+    R"({"relay":%s,"pending":%s,"simulation":%s,"seconds":%u,"limit":%u,"age":%u,"sensor":"%s","level":%d,"distance":%.1f,"depth":%.1f,"block":"%s","lastStop":"%s","token":"%s-%u","remote":%s})",
     s.known?(s.actualOn?"true":"false"):"null",s.pending()?"true":"false",
     ENABLE_TUYA_CONTROL?"false":"true",unsigned(seconds),unsigned(MAX_RUN_SECONDS),
-    unsigned(age/1000),sensor,level,distance,depth,s.blocked(),s.lastStop,bootId.c_str(),unsigned(s.revision));
+    unsigned(age/1000),sensor,level,distance,depth,s.blocked(),s.lastStop,bootId.c_str(),unsigned(s.revision),remote?"true":"false");
+  return String(json);
+}
+void sendStatus(int code) {
   responseHeaders();
-  server.send(code,"application/json",json);
+  server.send(code,"application/json",makeStatus(false));
 }
 void command(bool start) {
   if (server.header("X-Tank-Control")!="manual") {
@@ -179,13 +194,80 @@ void command(bool start) {
 }
 void serveReading() {
   float distance,depth; int level; const char *sensor; uint32_t age;
+  xSemaphoreTake(stateLock,portMAX_DELAY);
   reading(distance,depth,level,sensor,age);
+  xSemaphoreGive(stateLock);
   char json[160];
   snprintf(json,sizeof(json),
     R"({"state":"%s","distance":%.1f,"depth":%.1f,"level":%d,"ageMs":%u})",
     sensor,distance,depth,level,unsigned(age));
   responseHeaders(); server.send(200,"application/json",json);
 }
+#if ENABLE_TANK_CLOUD
+// Network operations are isolated from the local HTTP server and Tuya task.
+// Cloud ON is a separate opt-in, unloaded bench only. No commands without valid TLS/time.
+void tankCloudTask(void *) {
+  String ackId,ackResult;
+  for (;;) {
+    const uint32_t started=millis();
+    if (WiFi.status()==WL_CONNECTED && time(nullptr)>=1700000000 &&
+        strlen(CLOUD_DEVICE_TOKEN)>=32 && strlen(CLOUD_ROOT_CA)>100 &&
+        String(CLOUD_SYNC_URL).startsWith("https://")) {
+      WiFiClientSecure client;
+      client.setCACert(CLOUD_ROOT_CA);
+      HTTPClient http;
+      http.setConnectTimeout(2500);
+      http.setTimeout(3000);
+      http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
+      if (http.begin(client,CLOUD_SYNC_URL)) {
+        http.addHeader("Content-Type","application/json");
+        http.addHeader("Authorization",String("Bearer ")+CLOUD_DEVICE_TOKEN);
+        if (ackId.length()) {
+          http.addHeader("X-Tank-Ack",ackId);
+          http.addHeader("X-Tank-Result",ackResult);
+        }
+        int code=http.POST(makeStatus(ALLOW_REMOTE_MOTOR));
+        if (code==200) {
+          String response=http.getString();
+          ackId=""; ackResult="";
+          if (ALLOW_REMOTE_MOTOR && response.length()>0 && response.length()<150 && response!="NONE") {
+            char id[37]={},action[4]={},token[40]={},extra=0;
+            unsigned long expiry=0;
+            // Reject trailing data; compare token to the current boot + revision under lock.
+            if (sscanf(response.c_str(),"%36s %3s %39s %lu %c",id,action,token,&expiry,&extra)==4 &&
+                strlen(id)==36 && (strcmp(action,"on")==0||strcmp(action,"off")==0)) {
+              bool accepted=false;
+              xSemaphoreTake(stateLock,portMAX_DELAY);
+              tickLocked();
+              time_t now=time(nullptr);
+              bool current=WiFi.status()==WL_CONNECTED && now>=1700000000 &&
+                expiry>static_cast<unsigned long>(now) && expiry-static_cast<unsigned long>(now)<=20 &&
+                String(token)==bootId+"-"+String(control.revision);
+              if (current) {
+                if (strcmp(action,"off")==0) {
+                  control.stop(millis(),"Remote stop"); accepted=true;
+                } else {
+                  float d,depth; int level; const char *sensor; uint32_t age;
+                  reading(d,depth,level,sensor,age);
+                  if (strcmp(sensor,"Live")==0 && age<13000 && level>=0 && level<100)
+                    accepted=control.start(millis(),control.revision);
+                }
+              }
+              xSemaphoreGive(stateLock);
+              ackId=id; ackResult=accepted?"accepted":"rejected";
+              Serial.printf("Remote request %s: %s\n",action,ackResult.c_str());
+            }
+          }
+        } else Serial.printf("Cloud sync unavailable (HTTP %d)\n",code);
+        http.end();
+      }
+    }
+    uint32_t elapsed=millis()-started;
+    vTaskDelay(pdMS_TO_TICKS(elapsed>=10000?1000:10000-elapsed));
+  }
+}
+#endif
+
 void setup() {
   Serial.begin(115200);
   pinMode(TRIG_PIN,OUTPUT); digitalWrite(TRIG_PIN,LOW);
@@ -199,6 +281,10 @@ void setup() {
     Serial.println("Could not start Tuya worker; no control available");
     for (;;) delay(1000);
   }
+#if ENABLE_TANK_CLOUD
+  if (xTaskCreate(tankCloudTask,"tankCloud",12288,nullptr,1,nullptr)!=pdPASS)
+    Serial.println("Cloud task unavailable; local control remains available");
+#endif
   const char *headers[]={"X-Tank-Control","X-Start-Token"};
   server.collectHeaders(headers,2);
   server.on("/",HTTP_GET,[](){responseHeaders();server.send_P(200,"text/html; charset=utf-8",PAGE);});
@@ -235,3 +321,4 @@ void loop() {
   }
   delay(2);
 }
+

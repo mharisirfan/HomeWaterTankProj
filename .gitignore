@@ -8,3 +8,7 @@ secrets.h
 .env
 __pycache__/
 *.pyc
+
+cloud-secrets.h
+**/cloud-secrets.h
+
