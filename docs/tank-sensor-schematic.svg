@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 650" role="img" aria-labelledby="title desc">
+<title id="title">Provisional ESP32-C3 ultrasonic sensor schematic</title>
+<desc id="desc">A five volt USB adapter powers the ESP32-C3 board; its verified VBUS pin powers the ultrasonic module. GPIO4 drives TRIG. ECHO connects through 4.7 kilo-ohms to GPIO3; 6.8 kilo-ohms connects that junction to common ground. No mains wiring is shown.</desc>
+<defs>
+ <style>
+  text{font-family:Arial,Helvetica,sans-serif;fill:#163047} .h{font-size:30px;font-weight:700} .sub{font-size:15px;fill:#4b6579} .part{font-size:22px;font-weight:700} .pin{font-size:16px;font-weight:600} .label{font-size:15px} .small{font-size:14px;fill:#4b6579} .wire{fill:none;stroke:#1c526e;stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round} .power{fill:none;stroke:#a24a25;stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round} .ground{fill:none;stroke:#354f5e;stroke-width:2.5;stroke-linecap:round} .component{fill:#fff;stroke:#1c526e;stroke-width:2.2} .dot{fill:#1c526e}
+ </style>
+</defs>
+<rect width="1100" height="650" fill="#f9fbfc"/>
+<text x="45" y="53" class="h">Rooftop sensor node — low-voltage schematic</text>
+<text x="45" y="79" class="sub">Draft for the described bench wiring · verify against the actual module before assembly</text>
+<rect x="62" y="144" width="220" height="300" rx="10" fill="#edf5f7" stroke="#1c526e" stroke-width="2"/>
+<text x="83" y="178" class="part">Ultrasonic</text><text x="83" y="203" class="part">sensor module</text><text x="83" y="224" class="small">Trigger / echo mode</text>
+<rect x="827" y="144" width="222" height="300" rx="10" fill="#edf5f7" stroke="#1c526e" stroke-width="2"/>
+<text x="848" y="178" class="part">Nologo ESP32-C3</text><text x="848" y="203" class="part">Super Mini</text><text x="848" y="224" class="small">3.3 V GPIO · 4 MB flash</text>
+<!-- power from isolated USB adapter into board -->
+<rect x="828" y="91" width="221" height="36" rx="5" fill="#fff5e9" stroke="#a24a25" stroke-width="1.5"/>
+<text x="938" y="114" text-anchor="middle" class="label">Isolated 5 V USB supply</text>
+<path d="M939 127V144" class="power"/><circle cx="939" cy="144" r="3.5" fill="#a24a25"/>
+<!-- VBUS from board to module -->
+<text x="266" y="254" text-anchor="end" class="pin">VCC (5 V)</text>
+<text x="841" y="254" class="pin">5 V / VBUS</text>
+<path d="M282 250H827" class="power"/><circle cx="282" cy="250" r="3" fill="#a24a25"/><circle cx="827" cy="250" r="3" fill="#a24a25"/>
+<text x="554" y="239" text-anchor="middle" class="label" fill="#a24a25">Verified 5 V power rail</text>
+<!-- TRIG -->
+<text x="266" y="294" text-anchor="end" class="pin">TRIG</text><text x="841" y="294" class="pin">GPIO4</text>
+<path d="M282 290H827" class="wire"/><circle cx="282" cy="290" r="3" class="dot"/><circle cx="827" cy="290" r="3" class="dot"/>
+<path d="M530 285L520 290L530 295" class="wire"/>
+<text x="554" y="280" text-anchor="middle" class="small">3.3 V trigger (verify module input)</text>
+<!-- ECHO and R1 -->
+<text x="266" y="351" text-anchor="end" class="pin">ECHO</text><text x="841" y="351" class="pin">GPIO3</text>
+<path d="M282 347H365M485 347H827" class="wire"/>
+<rect x="365" y="337" width="120" height="20" rx="1" class="component"/>
+<text x="425" y="326" text-anchor="middle" class="pin">R1 · 4.7 kΩ</text>
+<circle cx="282" cy="347" r="3" class="dot"/><circle cx="827" cy="347" r="3" class="dot"/><circle cx="600" cy="347" r="5" class="dot"/>
+<text x="712" y="332" text-anchor="middle" class="label">≈ 2.96 V at 5.0 V input</text>
+<!-- R2 vertical -->
+<path d="M600 347V380M600 439V482" class="wire"/>
+<rect x="590" y="380" width="20" height="59" rx="1" class="component"/>
+<text x="622" y="405" class="pin">R2</text><text x="622" y="426" class="label">6.8 kΩ</text>
+<!-- Ground -->
+<text x="266" y="422" text-anchor="end" class="pin">GND</text><text x="841" y="422" class="pin">GND</text>
+<path d="M282 418H313V482H796V418H827" class="ground"/>
+<circle cx="282" cy="418" r="3" fill="#354f5e"/><circle cx="827" cy="418" r="3" fill="#354f5e"/><circle cx="600" cy="482" r="4.5" fill="#354f5e"/>
+<path d="M600 482V497M586 497H614M590 503H610M595 509H605" class="ground"/>
+<text x="465" y="473" text-anchor="middle" class="label">Common ground</text>
+<rect x="45" y="535" width="1010" height="88" rx="8" fill="#e9f2f5" stroke="#cbdce3"/>
+<text x="63" y="560" class="pin">Echo voltage divider</text>
+<text x="63" y="583" class="label">V(GPIO3) = V(ECHO) × 6.8 / (4.7 + 6.8) = 2.96 V at nominal 5.0 V</text>
+<text x="63" y="606" class="small">Confirm resistor orientation and output levels on the actual module. Mains, Tuya switch wiring and motor protection are intentionally excluded.</text>
+</svg>
