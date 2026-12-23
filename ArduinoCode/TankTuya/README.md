@@ -75,3 +75,16 @@ node tests/ui.cjs
 ```
 The tests exercise the pure state machine and browser UI, not the real network
 or hardware. Arduino compile/upload requires Arduino-ESP32 and LynkTuya.
+
+## Optional cloud monitoring
+The tank-cloud-remote branch adds a separate low-priority HTTPS sync task; existing
+secrets.h and control.local behavior stay the same. Copy cloud-secrets.example.h
+to the gitignored cloud-secrets.h and configure the Worker URL, private DEVICE_TOKEN
+and trusted root CA as documented in the portfolio repository under
+cloud/tank-worker/README.md. Enable ENABLE_TANK_CLOUD only after provisioning.
+The 10-second sync reports sensor and actual relay feedback. ALLOW_REMOTE_MOTOR is
+false by default. Supervised unloaded bench commands require it and the server
+ENABLE_COMMANDS opt-in; remote ON has a fresh-token, expiry and sensor check.
+Network loss can prevent OFF; no unattended use without independent protection.
+Geyser remains unconfigured.
+
