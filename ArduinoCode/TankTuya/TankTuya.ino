@@ -23,7 +23,7 @@
 #include <HTTPClient.h>
 #endif
 
-static_assert(MAX_RUN_SECONDS>=1 && MAX_RUN_SECONDS<=3600,"Invalid run limit");
+static_assert(MAX_RUN_SECONDS>=1 && MAX_RUN_SECONDS<=6000,"Invalid run limit");
 static_assert(SENSOR_TO_BOTTOM_CM>SENSOR_TO_FULL_CM && SENSOR_TO_BOTTOM_CM<=600 &&
               SENSOR_TO_FULL_CM>=25,"Check sensor calibration");
 static_assert(!ENABLE_TUYA_CONTROL || sizeof(TUYA_LOCAL_KEY)==17,"A 16-character local key is required");
