@@ -82,9 +82,61 @@ secrets.h and control.local behavior stay the same. Copy cloud-secrets.example.h
 to the gitignored cloud-secrets.h and configure the Worker URL, private DEVICE_TOKEN
 and trusted root CA as documented in the portfolio repository under
 cloud/tank-worker/README.md. Enable ENABLE_TANK_CLOUD only after provisioning.
-The 10-second sync reports sensor and actual relay feedback. ALLOW_REMOTE_MOTOR is
+The 2-second sync reports sensor and actual relay feedback. ALLOW_REMOTE_MOTOR is
 false by default. Supervised unloaded bench commands require it and the server
 ENABLE_COMMANDS opt-in; remote ON has a fresh-token, expiry and sensor check.
 Network loss can prevent OFF; no unattended use without independent protection.
 Geyser remains unconfigured.
 
+
+## PlatformIO USB and LAN OTA updates (ESP32-C3)
+
+Open **ArduinoCode/TankTuya** as its own VS Code PlatformIO project, not the
+repository's older root PlatformIO project. The two environments build the same
+sketch and use the same private configuration. The C3 SuperMini is configured
+as an ESP32-C3 DevKitM-1 equivalent with 4 MB flash, native USB CDC, and the
+dual-app `min_spiffs.csv` partition layout (for a 4 MB board).
+The LynkTuya dependency is pinned to a source commit.
+
+1. Keep the working private `secrets.h` and `cloud-secrets.h` in this folder.
+   Do not overwrite them with examples. The OTA password is a separate secret.
+2. In the PlatformIO PowerShell terminal, generate `ota-secrets.h` once:
+
+   ```powershell
+   python -c "from pathlib import Path; import secrets; Path('ota-secrets.h').open('x').write('#pragma once\n#define ENABLE_TANK_OTA 1\nconstexpr char OTA_PASSWORD[] = '+chr(34)+secrets.token_hex(24)+chr(34)+';\n')"
+   ```
+
+   The command intentionally fails if the file already exists. Retain this
+   private file for later uploads. It is ignored by Git. Never share a compiled
+   real-device firmware binary or verbose OTA upload logs.
+3. With the motor disconnected for initial supervised tests, connect USB, then
+   run `pio run -e tank_usb -t upload` (or select tank_usb > Upload in PlatformIO).
+   This initial **USB upload** installs the OTA-capable partition layout and
+   code. OTA cannot change the partition table later. Confirm the reported
+   flash size is 4 MB before using this layout. Keep USB available until a
+   subsequent OTA upload and reboot have been tested.
+4. Confirm the sensor, local dashboard, and cloud status work. Turn Motor OFF
+   and wait for real OFF feedback. Serial Monitor at 115200 should report
+   `OTA ready: 192.168.18.17:3232 (control.local)` (actual IP may vary).
+5. Disconnect the USB data cable, power the ESP as usual, then upload a new
+   build using `pio run -e tank_ota -t upload` or tank_ota > Upload. The upload
+   script reads the password from the private header and removes the uploader's
+   password-revealing debug option. The ESP automatically reboots after success.
+   By default the target is 192.168.18.17. Reserve that address in the router
+   for this ESP32 (or use the IP printed on boot). Override the address with
+   `pio run -e tank_ota -t upload --upload-port control.local` if mDNS resolves
+   on your PC, or substitute the current LAN IP.
+6. If the upload times out, check that the computer and ESP share a reachable
+   LAN, the switch reports OFF, and no ON is pending. Allow the PlatformIO
+   Python uploader on your Windows private network firewall; do not disable
+   the firewall. Do not forward OTA ports on your router.
+
+OTA uses ArduinoOTA on UDP 3232 and the uploader's return TCP connection.
+It authenticates with a separate random password, but is not encrypted or
+signed firmware distribution: keep it on the trusted LAN, not public Internet.
+It does not change harisirfan.com. OTA listens only with confirmed OFF and
+prevents any local/cloud start during transfer; on errors/boot the controller
+rechecks OFF. This is a software interlock, not physical isolation. Never rely
+on a network OFF as a safety isolation device. If Wi-Fi or the new firmware
+fails before OTA becomes available, USB recovery may still be required. Install
+the enclosure so USB remains accessible for service.

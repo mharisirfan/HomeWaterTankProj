@@ -12,3 +12,7 @@ __pycache__/
 cloud-secrets.h
 **/cloud-secrets.h
 
+
+# Private OTA configuration and firmware artifacts
+**/ota-secrets.h
+ota-secrets.h

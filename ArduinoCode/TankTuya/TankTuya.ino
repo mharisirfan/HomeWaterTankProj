@@ -12,6 +12,18 @@
 #include "secrets.h"
 #include "Control.h"
 #include "Dashboard.h"
+#if __has_include("ota-secrets.h")
+#include "ota-secrets.h"
+#endif
+#ifndef ENABLE_TANK_OTA
+#define ENABLE_TANK_OTA 0
+#endif
+#if ENABLE_TANK_OTA
+#include <ArduinoOTA.h>
+#include <esp_ota_ops.h>
+static_assert(sizeof(OTA_PASSWORD)>=33 && sizeof(OTA_PASSWORD)<=65,
+              "Use a private 32-64 character OTA password");
+#endif
 #if __has_include("cloud-secrets.h")
 #include "cloud-secrets.h"
 #endif
@@ -269,6 +281,75 @@ void tankCloudTask(void *) {
 }
 #endif
 
+#if ENABLE_TANK_OTA
+// Service is LAN-only and opens only while the relay has a verified OFF.
+// ArduinoOTA owns its UDP socket; our existing mDNS instance owns control.local.
+// The control mutex protects the start gate, but is never held during network I/O.
+constexpr uint16_t OTA_PORT=3232;
+bool otaReady=false, otaListening=false;
+void configureOTA() {
+  const esp_partition_t *next=esp_ota_get_next_update_partition(nullptr);
+  if (!next) {
+    Serial.println("OTA unavailable: install a dual-app partition layout over USB");
+    return;
+  }
+  ArduinoOTA.setHostname(HOSTNAME);
+  ArduinoOTA.setPort(OTA_PORT);
+  ArduinoOTA.setMdnsEnabled(false);
+  ArduinoOTA.setPassword(OTA_PASSWORD);
+  ArduinoOTA.onStart([]() {
+    xSemaphoreTake(stateLock,portMAX_DELAY);
+    control.beginOtaUpdate(millis());
+    xSemaphoreGive(stateLock);
+    Serial.println("OTA update started; motor starts blocked");
+  });
+  ArduinoOTA.onProgress([](unsigned int progress,unsigned int total) {
+    static unsigned int previous=101;
+    const unsigned int pct=total?unsigned((uint64_t(progress)*100)/total):0;
+    if (pct==0 || (pct/10)!=previous/10) {
+      Serial.printf("OTA %u%%\n",pct); previous=pct;
+    }
+  });
+  ArduinoOTA.onEnd([]() {
+    Serial.println("OTA complete; rebooting");
+    // Keep the motor start interlock set until reboot.
+  });
+  ArduinoOTA.onError([](ota_error_t error) {
+    xSemaphoreTake(stateLock,portMAX_DELAY);
+    control.finishOtaUpdate(millis());
+    xSemaphoreGive(stateLock);
+    Serial.printf("OTA error: %u\n",unsigned(error));
+  });
+  otaReady=true;
+  Serial.printf("OTA app slot: %u bytes\n",unsigned(next->size));
+}
+void serviceOTA() {
+  if (!otaReady) return;
+  xSemaphoreTake(stateLock,portMAX_DELAY);
+  tickLocked();
+  const bool safe=control.beginOtaPoll();
+  xSemaphoreGive(stateLock);
+  if (!safe) {
+    // Discard pending OTA authentication if the relay starts or Wi-Fi drops.
+    if (otaListening) { ArduinoOTA.end(); otaListening=false; }
+    return;
+  }
+  if (!otaListening) {
+    ArduinoOTA.begin();
+    otaListening=true;
+    Serial.print("OTA ready: "); Serial.print(WiFi.localIP());
+    Serial.printf(":%u (control.local)\n",unsigned(OTA_PORT));
+  }
+  ArduinoOTA.handle();
+  xSemaphoreTake(stateLock,portMAX_DELAY);
+  // Success normally reboots inside handle(). Any return after a transfer
+  // must reverify OFF before permitting another start.
+  control.finishOtaUpdate(millis());
+  control.endOtaPoll();
+  xSemaphoreGive(stateLock);
+}
+#endif
+
 void setup() {
   Serial.begin(115200);
   pinMode(TRIG_PIN,OUTPUT); digitalWrite(TRIG_PIN,LOW);
@@ -278,6 +359,9 @@ void setup() {
   bootId=String(esp_random(),HEX)+"-"+String(esp_random(),HEX);
   nin.setTimeout(2000);
   setupWiFi();
+#if ENABLE_TANK_OTA
+  configureOTA();
+#endif
   if (xTaskCreate(tuyaTask,"tuya",8192,nullptr,2,nullptr)!=pdPASS) {
     Serial.println("Could not start Tuya worker; no control available");
     for (;;) delay(1000);
@@ -297,6 +381,9 @@ void setup() {
 }
 void loop() {
   maintainWiFi();
+#if ENABLE_TANK_OTA
+  serviceOTA();
+#endif
   sampleIfDue();
   if (WiFi.status()==WL_CONNECTED) {
     if (!serving) {

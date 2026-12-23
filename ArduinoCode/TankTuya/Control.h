@@ -8,6 +8,7 @@ struct Control {
   explicit Control(uint32_t limit) : limitMs(limit) {}
   uint32_t limitMs, revision=0, started=0, verifiedAt=0, nextAt=0;
   bool ready=false, known=false, actualOn=false, desiredOn=false, stopRequired=true;
+  bool otaGate=false, otaActive=false;
   Action inFlight=Action::None;
   const char *lastStop="Power-up";
   uint32_t connectionEpoch=0, actionEpoch=0;
@@ -33,6 +34,7 @@ struct Control {
     }
   }
   const char *blocked() const {
+    if (otaActive) return "Firmware update";
     if (!ready) return "Network or clock unavailable";
     if (stopRequired || inFlight==Action::Stop) return "Waiting for confirmed OFF";
     if (!known) return "Switch state unknown";
@@ -40,13 +42,31 @@ struct Control {
     return "";
   }
   bool start(uint32_t now, uint32_t token) {
-    if (token!=revision || *blocked()) return false;
+    if (otaGate || token!=revision || *blocked()) return false;
     desiredOn=true;
     startConfirmed=false;
     started=now;
     nextAt=now;
     ++revision;
     return true;
+  }
+  // All callers hold the same state mutex. A normal read in flight is OK;
+  // a start/stop in flight or stale/unknown relay state is not.
+  bool beginOtaPoll() {
+    if (otaActive || !ready || !known || actualOn || desiredOn || stopRequired ||
+        inFlight==Action::Start || inFlight==Action::Stop) return false;
+    otaGate=true;
+    return true;
+  }
+  void endOtaPoll() { otaGate=false; }
+  void beginOtaUpdate(uint32_t now) {
+    otaActive=true;
+    stop(now,"Firmware update");
+  }
+  void finishOtaUpdate(uint32_t now) {
+    if (!otaActive) return;
+    otaActive=false;
+    stop(now,"OTA ended; verifying OFF");
   }
   bool pending() const {
     return stopRequired || inFlight==Action::Start || (desiredOn && (!known || !actualOn));

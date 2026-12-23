@@ -64,5 +64,42 @@ int main() {
   c.complete(68034,true,true,true);
   c.tick(74200,true);
   assert(!c.known && c.stopRequired);
-  puts("Tuya control state tests passed");
+  // OTA never opens with an unknown/pending/on relay. It excludes starts
+  // during the synchronous ArduinoOTA handle, including cloud requests.
+  Control o(60000);
+  assert(!o.beginOtaPoll());
+  o.tick(0,true);
+  assert(!o.beginOtaPoll());
+  assert(o.take(0)==Action::Stop);
+  o.complete(1,true,true,false);
+  assert(o.beginOtaPoll());
+  assert(!o.start(2,o.revision));
+  o.endOtaPoll();
+  assert(o.start(3,o.revision));
+  assert(!o.beginOtaPoll());
+  assert(o.take(3)==Action::Start);
+  o.complete(4,true,true,true);
+  assert(!o.beginOtaPoll());
+  o.stop(5,"Manual stop");
+  assert(!o.beginOtaPoll());
+  assert(o.take(5)==Action::Stop);
+  o.complete(6,true,true,false);
+  assert(o.beginOtaPoll());
+  auto preUpdate=o.revision;
+  o.beginOtaUpdate(7);
+  assert(o.otaActive && o.stopRequired && o.revision!=preUpdate);
+  assert(!o.start(8,o.revision));
+  assert(o.take(8)==Action::Stop);
+  o.complete(9,true,true,false);
+  assert(!o.start(10,o.revision));
+  o.finishOtaUpdate(11);
+  o.endOtaPoll();
+  assert(!o.otaActive && o.stopRequired && !o.beginOtaPoll());
+  assert(o.take(11)==Action::Stop);
+  o.complete(12,true,true,false);
+  assert(o.beginOtaPoll());
+  o.endOtaPoll();
+  o.tick(6013,true);
+  assert(!o.beginOtaPoll());
+  puts("Tuya control and OTA interlock tests passed");
 }
