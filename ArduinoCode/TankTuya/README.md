@@ -82,7 +82,7 @@ secrets.h and control.local behavior stay the same. Copy cloud-secrets.example.h
 to the gitignored cloud-secrets.h and configure the Worker URL, private DEVICE_TOKEN
 and trusted root CA as documented in the portfolio repository under
 cloud/tank-worker/README.md. Enable ENABLE_TANK_CLOUD only after provisioning.
-The 2-second sync reports sensor and actual relay feedback. ALLOW_REMOTE_MOTOR is
+The sync targets a 2-second interval (sensor sampling remains 10 seconds) and reports sensor and actual relay feedback. The remote page sends ON/OFF requests immediately without a confirmation dialog, but the expiring command mailbox and relay read-back still introduce network latency. ALLOW_REMOTE_MOTOR is
 false by default. Supervised unloaded bench commands require it and the server
 ENABLE_COMMANDS opt-in; remote ON has a fresh-token, expiry and sensor check.
 Network loss can prevent OFF; no unattended use without independent protection.
@@ -93,8 +93,7 @@ Geyser remains unconfigured.
 
 Open **ArduinoCode/TankTuya** as its own VS Code PlatformIO project, not the
 repository's older root PlatformIO project. The two environments build the same
-sketch and use the same private configuration. The C3 SuperMini uses its exact Nologo ESP32-C3 Super Mini board definition
-with 4 MB flash, native USB CDC, and the
+sketch and use the same private configuration. The C3 SuperMini uses its exact Nologo ESP32-C3 Super Mini board definition with 4 MB flash, native USB CDC, and the
 dual-app `min_spiffs.csv` partition layout (for a 4 MB board).
 The LynkTuya dependency is pinned to a source commit. The project uses the
 pinned pioarduino platform with Arduino-ESP32 3.3.9 because the library requires
@@ -143,3 +142,19 @@ rechecks OFF. This is a software interlock, not physical isolation. Never rely
 on a network OFF as a safety isolation device. If Wi-Fi or the new firmware
 fails before OTA becomes available, USB recovery may still be required. Install
 the enclosure so USB remains accessible for service.
+
+## Bench validation and Windows setup notes (December 2026)
+
+The Nologo ESP32-C3 Super Mini was programmed through PlatformIO and LAN OTA was reported working. A separate TinyTuya test established protocol 3.5 and the device's Boolean DP 108. The sensor, control.local and the authenticated internet dashboard communicated in the supervised bench setup with no motor connected. The actual installation and repeated wall-powered OTA test remain pending.
+
+The first PlatformIO installation on Windows had file-locking errors. If `riscv32-esp-elf-g++` cannot be found despite an installed toolchain, close IDEs and inspect the package's `bin` directory and the tool staging directory. The observed archive was left one extra `riscv32-esp-elf` directory deep. We moved the compiler contents to the expected location while preserving PlatformIO metadata and backing up conflicting files; `riscv32-esp-elf-g++.exe --version` then confirmed GCC 14.2.0. Do not delete all installed packages or force an overwrite of an unknown layout. Windows long-path support may also be required for the Arduino framework extraction.
+
+USB serial diagnostics:
+
+```powershell
+pio device monitor --port COM3 --baud 115200
+```
+
+Replace COM3 with the detected USB port. OTA is wireless firmware upload, not wireless serial logging. Authenticated runtime logging is a future enhancement.
+
+See the [provisional low-voltage schematic](../../docs/tank-sensor-schematic.svg) and [project overview](../../README.md). The final as-built drawing and photos will be added after installation. Do not use the draft to wire mains loads.
