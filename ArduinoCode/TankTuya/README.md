@@ -96,7 +96,10 @@ repository's older root PlatformIO project. The two environments build the same
 sketch and use the same private configuration. The C3 SuperMini is configured
 as an ESP32-C3 DevKitM-1 equivalent with 4 MB flash, native USB CDC, and the
 dual-app `min_spiffs.csv` partition layout (for a 4 MB board).
-The LynkTuya dependency is pinned to a source commit.
+The LynkTuya dependency is pinned to a source commit. The project uses the
+pinned pioarduino platform with Arduino-ESP32 3.3.9 because the library requires
+mbedTLS 3.x; PlatformIO Core 6.1.19 or later is required. Update PlatformIO in
+VS Code if the installed Core is older.
 
 1. Keep the working private `secrets.h` and `cloud-secrets.h` in this folder.
    Do not overwrite them with examples. The OTA password is a separate secret.

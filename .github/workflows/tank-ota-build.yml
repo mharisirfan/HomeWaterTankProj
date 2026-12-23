@@ -28,7 +28,7 @@ jobs:
           /tmp/tank-control
       - name: Build with dummy configuration (no physical upload)
         run: |
-          python -m pip install platformio==6.1.18
+          python -m pip install platformio==6.1.19
           cp secrets.example.h secrets.h
           sed 's/ENABLE_TANK_CLOUD 0/ENABLE_TANK_CLOUD 1/' cloud-secrets.example.h > cloud-secrets.h
           printf '#pragma once\n#define ENABLE_TANK_OTA 1\nconstexpr char OTA_PASSWORD[] = "111111111111111111111111111111111111111111111111";\n' > ota-secrets.h
