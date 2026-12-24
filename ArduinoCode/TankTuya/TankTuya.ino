@@ -78,7 +78,8 @@ std::atomic<bool> linkLost(false);
 String bootId;
 bool ntpStarted=false, sampled=false, serving=false, mdnsRunning=false;
 uint32_t lastReconnect=0, lastSample=0;
-float distanceCm=NAN;
+float distanceCm=NAN, lastGoodDistanceCm=NAN;
+uint32_t lastGoodSample=0;
 
 void beginWiFi() {
   WiFi.setTxPower(WIFI_POWER_8_5dBm);
@@ -244,6 +245,10 @@ void sampleIfDue() {
   sampled=true;
   lastSample=millis();
   distanceCm=result.distance; // NAN on disagreement: never republish a stale value as live.
+  if (isfinite(result.distance)) {
+    lastGoodDistanceCm=result.distance;
+    lastGoodSample=lastSample;
+  }
   xSemaphoreGive(stateLock);
   if (isfinite(result.distance))
     Serial.printf("Filtered distance %.1f cm (%u/%u agree)\n",result.distance,
@@ -253,11 +258,15 @@ void sampleIfDue() {
     unsigned(result.agreeing),unsigned(SensorFilter::SAMPLE_COUNT));
 }
 void reading(float &distance,float &depth,int &level,const char *&sensor,uint32_t &age) {
-  age=sampled?millis()-lastSample:0;
+  // Cache the last valid measurement for display even through rejected batches.
+  // Health always describes the current batch; remote/scheduled start must still
+  // require a live sensor. Never report a cached value as a fresh valid batch.
+  const bool hasGood=isfinite(lastGoodDistanceCm);
+  age=hasGood?millis()-lastGoodSample:sampled?millis()-lastSample:0;
   distance=0; depth=0; level=-1;
   sensor=!sampled?"Waiting":!isfinite(distanceCm)?"Sensor error":age>=13000?"Stale":"Live";
-  if (sampled && isfinite(distanceCm)) {
-    distance=distanceCm;
+  if (hasGood) {
+    distance=lastGoodDistanceCm;
     float full=SENSOR_TO_BOTTOM_CM-SENSOR_TO_FULL_CM;
     depth=fminf(full,fmaxf(0,SENSOR_TO_BOTTOM_CM-distance));
     level=lroundf(100*depth/full);

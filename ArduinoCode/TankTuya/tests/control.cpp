@@ -8,6 +8,7 @@ int main() {
   assert(c.take(0)==Action::Stop);
   c.complete(10,true,true,false);
   assert(c.known && !c.actualOn && !c.pending());
+  assert(c.nextAt==1010); // Healthy relay polling remains independent of sensor sampling.
   auto token=c.revision;
   assert(c.start(11,token));
   assert(!c.start(11,token));
@@ -112,3 +113,4 @@ int main() {
   geyser.tick(4,false);assert(motor.known && !motor.actualOn && !motor.pending());
   puts("Tuya control and OTA interlock tests passed");
 }
+

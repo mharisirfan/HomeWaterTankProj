@@ -17,6 +17,7 @@ article{background:white;border-radius:23px;padding:20px;margin:16px 0;box-shado
 small,footer,p{font-size:14px;color:#52697a;line-height:1.45}
 #link,#mode,.unconfigured{font-weight:600;font-size:13px;color:#863f03;background:#fff1ce;border-radius:14px;padding:6px 10px}
 #link.live{color:#006c52;background:#dcf8ee}
+#hero.cached #fill{opacity:.55}#hero.cached #distance,#hero.cached #depth{color:#c2dbe6}
 #mode.real{color:#224763;background:#eef4f6}
 #hero{background:#103349;color:white}
 #hero small{color:#c2dbe6}
@@ -174,33 +175,76 @@ function initTimers(send){
 }
 
 const clock=s=>String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
+const SENSOR_DISPLAY_MS=10000, SENSOR_STALE_MS=13000;
 let token='',gToken='',generation=0,polling=false,pending=false,last=0;
+let water=null,lastWaterUpdate=0,sensorHealth='Waiting',latestGoodAt=null,controllerOnline=false;
+const lastRelay={motor:null,geyser:null};
+function confirmedText(target){
+  const r=lastRelay[target];
+  return r?' · Last confirmed '+(r.on?'ON':'OFF')+' '+Math.max(0,Math.floor((Date.now()-r.at)/1000))+'s ago':'';
+}
+function recordRelay(target,state){
+  if(typeof state==='boolean')lastRelay[target]={on:state,at:Date.now()};
+}
+function renderWater(){
+  const now=Date.now();
+  if(!water){
+    el('age').textContent=controllerOnline?'Waiting for a valid sensor reading':'Reconnecting · no saved water reading';
+    el('hero').className='cached';return;
+  }
+  const age=Math.max(0,Math.floor((now-water.at)/1000));
+  const old=latestGoodAt===null||now-latestGoodAt>=SENSOR_STALE_MS;
+  // Transient rejected batches do not flash the card; the age is always visible.
+  const checking=sensorHealth==='Sensor error'&&latestGoodAt!==null&&now-latestGoodAt>=5000;
+  const cached=!controllerOnline||old;
+  el('hero').className=cached?'cached':'';
+  el('age').textContent='Last valid water reading · '+age+'s ago'+
+    (!controllerOnline?' · reconnecting':old?' · sensor unavailable':checking?' · checking sensor':' · updates every 10s');
+}
+function showWater(d){
+  const now=Date.now();
+  sensorHealth=d.sensor;
+  const valid=d.sensor!=='Waiting'&&Number.isFinite(d.distance)&&d.distance>=25&&Number.isFinite(d.depth)&&
+    Number.isInteger(d.level)&&d.level>=0&&d.level<=100&&Number.isFinite(d.age)&&d.age>=0;
+  if(valid){
+    latestGoodAt=now-d.age*1000;
+    // Snapshot the display independently; relay checks are never delayed.
+    if(!water||now-lastWaterUpdate>=SENSOR_DISPLAY_MS){
+      water={at:latestGoodAt,distance:d.distance,depth:d.depth,level:d.level};
+      lastWaterUpdate=now;
+      el('level').textContent=water.level+'%';
+      el('fill').style.height=water.level+'%';
+      el('distance').textContent=water.distance.toFixed(1)+' cm';
+      el('depth').textContent=water.depth.toFixed(1)+' cm';
+    }
+  }
+  renderWater();
+}
+
 function showGeyser(g){
   const configured=g?.configured===true;
   el('gMode').textContent=configured?'Tuya · LAN':'Not configured';
+  if(configured)recordRelay('geyser',g.relay);
   el('gState').textContent=!configured||g.relay===null?'Unknown':g.relay?'ON':'OFF';
   el('gTime').textContent=configured?clock(g.seconds)+' / '+clock(g.limit):'—';
-  el('gNotice').textContent=!configured?'Available when configured.':g.pending?'Command pending · '+(g.block||'awaiting switch feedback'):g.relay===null?'State unknown · '+g.block:g.block||'Last stop · '+g.lastStop;
+  el('gNotice').textContent=!configured?'Available when configured.':g.pending?'Command pending · '+(g.block||'awaiting switch feedback'):g.relay===null?'State unknown · '+g.block+confirmedText('geyser'):g.block||'Last stop · '+g.lastStop;
   gToken=configured&&g.relay===false&&!g.pending&&!g.block?g.token:'';
   el('gOn').disabled=!gToken;
   el('gOff').disabled=!configured;
   showTimer('geyser',g,configured);
 }
 function show(d){
-  const stale=d.age>=13;
-  const live=d.sensor==='Live'&&!stale;
-  el('age').textContent=(live||stale)?'Sensor reading · '+d.age+'s ago':'No valid reading';
-  el('link').textContent=stale?'Stale':d.sensor;
-  el('link').className=live?'live':'';
-  el('level').textContent=live?d.level+'%':'—';
-  el('fill').style.height=live?d.level+'%':'0%';
-  for(const k of ['distance','depth'])el(k).textContent=live?d[k].toFixed(1)+' cm':'—';
+  controllerOnline=true;
+  el('link').textContent='Connected';
+  el('link').className='live';
+  showWater(d);
+  recordRelay('motor',d.relay);
   el('state').textContent=d.relay===null?'Unknown':d.relay?'ON':'OFF';
   el('mode').textContent=d.simulation?'Simulation':'Tuya 3.5 · LAN';
   el('mode').className=d.simulation?'':'real';
   el('time').textContent=clock(d.seconds)+' / '+clock(d.limit);
   el('notice').textContent=d.pending?'Command pending · '+(d.block||'awaiting switch feedback'):
-    d.relay===null?'State unknown · '+d.block:
+    d.relay===null?'State unknown · '+d.block+confirmedText('motor'):
     d.relay?'Time remaining (requested) · '+clock(Math.max(0,d.limit-d.seconds)):
     d.block?'Start blocked · '+d.block:'Last stop · '+d.lastStop;
   el('hint').textContent=d.simulation?'Simulation only. No commands reach the NIN.':'Unloaded bench only. Network loss can prevent OFF; sensor is display-only.';
@@ -211,19 +255,19 @@ function show(d){
   showTimer('motor',d,true);
   showGeyser(d.geyser);
 }
-function unknown(message){
-  token=''; gToken='';
+function unknown(message,checking=false){
+  token=''; gToken='';last=0;controllerOnline=false;
   showTimer('motor',null,false);showTimer('geyser',null,false);
   el('on').disabled=true;
   el('gOn').disabled=el('gOff').disabled=true;
-  el('gState').textContent='Unknown';el('gTime').textContent='—';el('gNotice').textContent=message;
-  el('age').textContent='No live reading';
-  el('link').textContent='Offline';
+  el('gState').textContent='Unknown';el('gTime').textContent='—';el('gNotice').textContent=message+confirmedText('geyser');
+  el('link').textContent=checking?'Checking':'Reconnecting';
   el('link').className='';
   el('state').textContent='Unknown';
-  el('notice').textContent=message;
-  el('fill').style.height='0%';
-  for(const k of ['distance','depth','level','time']) el(k).textContent='—';
+  el('notice').textContent=message+confirmedText('motor');
+  el('time').textContent='—';
+  el('updated').textContent='Waiting for confirmed controller feedback';
+  renderWater();
 }
 async function request(action,target='motor'){
   const start=action==='on',command=!!action,isTimer=timerCmd(action);
@@ -270,10 +314,13 @@ el('off').onclick=()=>request('off');
 el('gOn').onclick=()=>request('on','geyser');
 el('gOff').onclick=()=>request('off','geyser');
 document.addEventListener('visibilitychange',()=>{
-  if(!document.hidden){unknown('Checking controller…');request()}
+  if(!document.hidden){
+    if(Date.now()-last>3500)unknown('Checking controller…',true);
+    request();
+  }
 });
 request();
-setInterval(()=>request(),1000);
+setInterval(()=>{renderWater();request()},1000);
 </script></body></html>)HTML";
 
 

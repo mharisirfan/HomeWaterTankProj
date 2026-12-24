@@ -6,6 +6,7 @@ enum class Action { None, Read, Start, Stop };
 // All access is serialized by the firmware mutex. No I/O in this state machine.
 struct Control {
   explicit Control(uint32_t limit) : limitMs(limit) {}
+  static constexpr uint32_t HEALTHY_POLL_MS=1000, FAILED_STOP_RETRY_MS=2000;
   uint32_t limitMs, revision=0, started=0, verifiedAt=0, nextAt=0;
   bool ready=false, known=false, actualOn=false, desiredOn=false, stopRequired=true;
   bool otaGate=false, otaActive=false;
@@ -90,7 +91,7 @@ struct Control {
     }
     known=readOk;
     if (readOk) {actualOn=on; verifiedAt=now;}
-    nextAt=now+2000;
+    nextAt=now+((readOk && (a!=Action::Stop || !on))?HEALTHY_POLL_MS:FAILED_STOP_RETRY_MS);
     if (a==Action::Stop) {
       if (readOk && !on) {
         stopRequired=false;
@@ -117,3 +118,4 @@ struct Control {
   }
   bool startConfirmed=false;
 };
+

@@ -140,6 +140,24 @@ Network loss can prevent OFF; no unattended use without independent protection.
 Geyser remains disabled until independently configured.
 
 
+## Live local dashboard
+
+Motor and Geyser workers independently request fresh relay feedback every second
+after a successful check; failed OFF verification retains its existing retry
+interval. The page requests status immediately on open/resume and once a second
+while visible. Changes are rendered as soon as a response arrives, but only
+confirmed relay feedback is shown as current. Network/relay failures invalidate
+ON tokens and keep existing command/OTA interlocks intact.
+
+Water values are displayed on a separate ten-second cadence, with the first
+available reading shown immediately. The ESP keeps the last valid sensor
+measurement in RAM, including its original timestamp. A rejected batch does not
+change sensor health to Live or enable remote/scheduled starts; the page shows
+the last valid measurement with its age and an explicit checking/unavailable
+indication instead of clearing the card. Cached values are lost on ESP reboot.
+Internet telemetry and the sensor sampling rate are independent of the local
+display cadence.
+
 ## Ultrasonic echo filtering
 
 The ESP takes one raw echo every 150 ms, preserving the 300 us trigger. It publishes

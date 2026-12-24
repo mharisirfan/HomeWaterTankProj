@@ -7,8 +7,10 @@ assert.match(page,/<h2>Motor<\/h2>/);
 assert.match(page,/<h2 id="switch2-title">Geyser<\/h2>/);
 assert.match(source,/request\(\x27on\x27,\x27geyser\x27\)/);
 const nodes={}, calls=[];
+let now=1700000000000;
+class TestDate extends Date { constructor(...args){super(...(args.length?args:[now]))} static now(){return now} }
 const ctx={document:{hidden:true,getElementById:id=>nodes[id]??={style:{}},addEventListener(){}},
-  setInterval(){},setTimeout,clearTimeout,AbortController,fetch:(url,opts)=>new Promise(resolve=>calls.push({url,opts,resolve}))};
+  Date:TestDate,setInterval(){},setTimeout,clearTimeout,AbortController,fetch:(url,opts)=>new Promise(resolve=>calls.push({url,opts,resolve}))};
 vm.createContext(ctx);
 vm.runInContext(source,ctx);
 const data={age:1,sensor:'Live',distance:90,depth:60,level:50,block:'',lastStop:'Power-up',token:'t1',simulation:true,relay:false,pending:false,seconds:0,limit:60};
@@ -39,7 +41,8 @@ const respond=(i,d)=>calls[i].resolve({ok:true,json:async()=>d});
     assert.equal(nodes.on.disabled,false);
   }
   ctx.show({...data,age:13,relay:true});
-  assert.equal(nodes.distance.textContent,'—');
+  assert.equal(nodes.distance.textContent,'90.0 cm');
+  assert.match(nodes.age.textContent,/sensor unavailable/);
   assert.match(nodes.notice.textContent,/Time remaining/);
   ctx.show({...data,relay:null,pending:true});
   assert.equal(nodes.state.textContent,'Unknown');
@@ -92,9 +95,28 @@ const respond=(i,d)=>calls[i].resolve({ok:true,json:async()=>d});
   await cancel;
   assert.match(nodes.gtSummary.textContent,/No active timer/);
   ctx.show(data);assert.equal(nodes.gOn.disabled,true);
+  // Relay feedback updates immediately, water only on its own cadence.
+  ctx.show({...data,relay:true,distance:80,depth:70,level:58});
+  assert.equal(nodes.state.textContent,'ON');
+  assert.equal(nodes.distance.textContent,'90.0 cm');
+  now+=10001;
+  ctx.show({...data,relay:false,distance:80,depth:70,level:58});
+  assert.equal(nodes.state.textContent,'OFF');assert.equal(nodes.distance.textContent,'80.0 cm');
+  ctx.show({...data,sensor:'Sensor error',age:6,distance:80,depth:70,level:58});
+  assert.equal(nodes.distance.textContent,'80.0 cm');
+  assert.match(nodes.age.textContent,/checking sensor/);
+  assert.equal(nodes.link.textContent,'Connected');
   ctx.unknown('Offline');
   assert.equal(nodes.state.textContent,'Unknown');
   assert.equal(nodes.on.disabled,true);
+  assert.equal(nodes.distance.textContent,'80.0 cm');
+  assert.match(nodes.notice.textContent,/Last confirmed OFF/);
+  assert.match(nodes.age.textContent,/reconnecting/);
+  assert.equal(nodes.link.textContent,'Reconnecting');
+  ctx.show({...data,distance:81,depth:69,level:57});
+  assert.equal(nodes.state.textContent,'OFF');
+  assert.equal(nodes.on.disabled,false);assert.equal(nodes.link.textContent,'Connected');
+  assert.equal(nodes.distance.textContent,'80.0 cm');
   console.log('Phone control states passed');
 })().catch(e=>{console.error(e);process.exitCode=1});
 
