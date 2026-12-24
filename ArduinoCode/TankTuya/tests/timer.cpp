@@ -38,5 +38,15 @@ int main(){
   m=ready();assert(parseTimer("timer:on:at:1800000010:10",cmd));assert(mt.configure(m,cmd,1,1800000000,true));mt.tick(m,1001,1800000010,true,true);assert(!m.desiredOn&&!mt.active());
   m=ready();assert(parseTimer("timer:on:delay:5:10",cmd));assert(mt.configure(m,cmd,1,1800000000,true));mt.tick(m,5001,1800000005,true,true);
   assert(parseTimer("cancel",cmd));assert(mt.configure(m,cmd,6001,1800000006,true));assert(m.stopRequired&&!m.desiredOn&&!mt.active());
-  std::cout<<"Independent timer, expiry, rollover, interlock and cancellation tests passed\n";
+  // The configured run limit is per relay, including a seven-hour Geyser.
+  Control longG(25200000UL);longG.tick(1,true);
+  assert(longG.take(1)==Action::Stop);longG.complete(1,true,true,false);
+  m=ready();RelayTimer longTimer;
+  assert(parseTimer("timer:on:delay:60:25200",cmd));
+  assert(!mt.configure(m,cmd,1,1800000000,true));
+  assert(longTimer.configure(longG,cmd,1,1800000000,true));
+  assert(parseTimer("timer:on:delay:60:25201",cmd));
+  assert(!longTimer.configure(longG,cmd,1,1800000000,true));
+  assert(longTimer.runSeconds==25200);
+  std::cout<<"Independent timer, seven-hour bound, expiry, rollover, interlock and cancellation tests passed\n";
 }

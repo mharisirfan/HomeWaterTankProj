@@ -55,6 +55,10 @@ It is disabled until the private configuration is present and enabled.
    needs no new credentials. The backend and website must support the second mailbox.
 
 No automatic heater control. Network OFF and software run limits are not safety cutoffs.
+The Geyser software maximum may be configured from 1 to 25200 seconds (7 hours)
+in the private `geyser-secrets.h`; the 60-second setup value is for bench tests.
+Motor maximum remains 6000 seconds. Retain the heater manufacturer's independent
+thermostat and over-temperature protection; network loss can prevent software OFF.
 The actual heater installation requires appropriate independent thermostat, thermal cutoff,
 safe isolation, electrical protection and qualified review. Do not rely on software alone.
 

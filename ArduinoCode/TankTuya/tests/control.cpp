@@ -111,6 +111,23 @@ int main() {
   assert(!motor.actualOn && motor.known && !motor.pending());
   assert(motor.beginOtaPoll());assert(!geyser.beginOtaPoll());motor.endOtaPoll();geyser.endOtaPoll();
   geyser.tick(4,false);assert(motor.known && !motor.actualOn && !motor.pending());
-  puts("Tuya control and OTA interlock tests passed");
+  // Seven-hour Geyser run with healthy verification up to the configured deadline.
+  const uint32_t sevenHours=25200UL*1000UL, begin=10;
+  Control longGeyser(sevenHours);
+  longGeyser.tick(0,true);
+  assert(longGeyser.take(0)==Action::Stop);
+  longGeyser.complete(1,true,true,false);
+  assert(longGeyser.start(begin,longGeyser.revision));
+  assert(longGeyser.take(begin)==Action::Start);
+  longGeyser.complete(begin,true,true,true);
+  for(uint32_t t=begin+1000;t<begin+sevenHours;t+=1000){
+    longGeyser.tick(t,true);
+    assert(longGeyser.take(t)==Action::Read);
+    longGeyser.complete(t,true,true,true);
+    assert(longGeyser.desiredOn&&!longGeyser.stopRequired);
+  }
+  longGeyser.tick(begin+sevenHours,true);
+  assert(!longGeyser.desiredOn&&longGeyser.take(begin+sevenHours)==Action::Stop);
+  puts("Tuya control, seven-hour limit and OTA interlock tests passed");
 }
 

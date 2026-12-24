@@ -61,7 +61,7 @@ IPAddress switchIP(192,168,18,20);
 LynkTuyaDevice<TUYA_V35> nin(switchIP,TUYA_LOCAL_KEY);
 #if ENABLE_GEYSER_CONTROL
 static_assert(sizeof(GEYSER_LOCAL_KEY)==17,"Geyser needs its own 16-character key");
-static_assert(GEYSER_MAX_RUN_SECONDS>=1 && GEYSER_MAX_RUN_SECONDS<=6000,"Invalid geyser run limit");
+static_assert(GEYSER_MAX_RUN_SECONDS>=1 && GEYSER_MAX_RUN_SECONDS<=25200,"Invalid geyser run limit");
 static_assert(!(GEYSER_IP[0]==192 && GEYSER_IP[1]==168 && GEYSER_IP[2]==18 && GEYSER_IP[3]==20),
               "Geyser and Motor must have different LAN IPs");
 IPAddress geyserIP(GEYSER_IP[0],GEYSER_IP[1],GEYSER_IP[2],GEYSER_IP[3]);
