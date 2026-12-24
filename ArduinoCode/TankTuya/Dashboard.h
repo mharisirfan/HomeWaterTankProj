@@ -35,7 +35,7 @@ button:disabled{opacity:.35}#off,#gOff{background:#ba293b}
 
 .timer-panel{border-top:1px solid #dfebee;margin-top:16px;padding-top:16px;display:grid;gap:10px}
 .timer-panel h3{font-size:16px;margin:0;color:#103349}
-.timer-modes{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:12px;background:#edf3f5}
+.timer-modes{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;border-radius:12px;background:#edf3f5}
 .timer-modes button{color:#476375;background:transparent;padding:10px 4px;font-size:14px}
 .timer-modes button[aria-pressed=true]{color:#103349;background:white;box-shadow:0 1px 5px #15394b14}
 .timer-panel label{display:block;font-size:13px;font-weight:600;color:#52697a;margin:0 0 5px}
@@ -51,6 +51,17 @@ button:disabled{opacity:.35}#off,#gOff{background:#ba293b}
 .timer-status strong{display:block;font-size:14px;color:#103349}
 .timer-status small{display:block;overflow-wrap:anywhere}
 .timer-panel [hidden]{display:none!important}
+.weekly-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin:6px 0 10px}
+.weekly-days button{background:#edf3f5;color:#476375;border-radius:10px;font-size:12px;padding:12px 1px}
+.weekly-days button[aria-pressed=true]{background:#006c52;color:white}
+.weekly-list{display:grid;gap:8px}
+.weekly-entry{padding:12px;border:1px solid #dfebee;border-radius:12px;background:#f8fbfc}
+.weekly-entry strong{display:block;font-size:16px}
+.weekly-entry small{display:block;margin-top:4px}
+.weekly-tools{display:flex;gap:6px;margin-top:9px;flex-wrap:wrap}
+.weekly-tools button{background:#eaf1f3;color:#103349;padding:8px 10px;font-size:13px}
+.weekly-tools button[data-op=delete]{color:#a82234}
+
 </style></head>
 <body><main>
 <header><h1>Control</h1><span role="status" id="link">Connecting</span></header>
@@ -66,16 +77,16 @@ button:disabled{opacity:.35}#off,#gOff{background:#ba293b}
 <section id="buttons"><button id="on" disabled>Turn ON</button><button id="off">Turn OFF</button></section>
 <p id="hint">Manual control only</p><div class="timer-panel" aria-label="Custom timer">
 <h3>Custom timer</h3>
-<div class="timer-modes"><button id="mtDelay" type="button" aria-pressed="true">In X minutes</button><button id="mtAt" type="button" aria-pressed="false">At a time</button></div>
+<div class="timer-modes"><button id="mtDelay" type="button" aria-pressed="true">In X minutes</button><button id="mtAt" type="button" aria-pressed="false">At a time</button><button id="mtRepeat" type="button" aria-pressed="false">Repeat</button></div>
 <div class="timer-fields">
 <div><label for="mtAction">Action</label><select id="mtAction"><option value="off" selected>Turn OFF</option><option value="on" id="mtOnOpt" disabled>Turn ON (locked)</option></select></div>
 <div id="mtCount"><label for="mtMinutes">After</label><div class="timer-unit"><input id="mtMinutes" type="number" min="1" max="1440" value="10" inputmode="numeric"><span>minutes</span></div></div>
 <div id="mtClock" hidden><div class="timer-date-row"><div><label for="mtDate">Date (PKT)</label><input id="mtDate" type="date"></div><div><label for="mtTime">Time</label><input id="mtTime" type="time"></div></div></div>
-<div id="mtRunBox" hidden><label for="mtRun">Maximum ON duration</label><div class="timer-unit"><input id="mtRun" type="number" min="1" max="100" value="1" inputmode="numeric"><span>minutes</span></div></div>
+<div id="mtWeeklyFields" hidden><label>Repeat on</label><div class="weekly-days" aria-label="Days of week"><button id="mtDay0" type="button" aria-pressed="true">Mon</button><button id="mtDay1" type="button" aria-pressed="true">Tue</button><button id="mtDay2" type="button" aria-pressed="true">Wed</button><button id="mtDay3" type="button" aria-pressed="true">Thu</button><button id="mtDay4" type="button" aria-pressed="true">Fri</button><button id="mtDay5" type="button" aria-pressed="false">Sat</button><button id="mtDay6" type="button" aria-pressed="false">Sun</button></div><label for="mtWeeklyTime">Time (PKT)</label><input type="time" id="mtWeeklyTime"></div><div id="mtRunBox" hidden><label for="mtRun">Maximum ON duration</label><div class="timer-unit"><input id="mtRun" type="number" min="1" max="100" value="1" inputmode="numeric"><span>minutes</span></div></div>
 </div>
 <p id="mtLock">Scheduled ON is locked until independent safety protection is verified.</p><small>Timers never extend the configured relay run limit.</small>
 <div class="timer-actions"><button id="mtSet" type="button" disabled>Set timer</button><button id="mtCancel" class="timer-cancel" type="button" disabled>Cancel</button></div>
-<div class="timer-status" role="status"><strong id="mtSummary">Checking timer…</strong><small id="mtDetail">One-time timer</small></div>
+<div class="timer-status" role="status"><strong id="mtSummary">Checking timer…</strong><small id="mtDetail">One-time timer</small></div><div id="mtWeeklyPanel" hidden><div class="weekly-tools"><button id="mtNewWeekly" type="button">New schedule</button></div><p id="mtWeeklyNotice" role="status">Checking recurring schedules…</p><div id="mtWeeklyList" class="weekly-list"></div></div>
 </div></article>
 <article aria-labelledby="switch2-title">
 <header><h2 id="switch2-title">Geyser</h2><span id="gMode" class="unconfigured">Not configured</span></header>
@@ -85,16 +96,16 @@ button:disabled{opacity:.35}#off,#gOff{background:#ba293b}
 <section class="relay-buttons"><button id="gOn" disabled>Turn ON</button><button id="gOff" disabled>Turn OFF</button></section>
 <div class="timer-panel" aria-label="Custom timer">
 <h3>Custom timer</h3>
-<div class="timer-modes"><button id="gtDelay" type="button" aria-pressed="true">In X minutes</button><button id="gtAt" type="button" aria-pressed="false">At a time</button></div>
+<div class="timer-modes"><button id="gtDelay" type="button" aria-pressed="true">In X minutes</button><button id="gtAt" type="button" aria-pressed="false">At a time</button><button id="gtRepeat" type="button" aria-pressed="false">Repeat</button></div>
 <div class="timer-fields">
 <div><label for="gtAction">Action</label><select id="gtAction"><option value="off" selected>Turn OFF</option><option value="on" id="gtOnOpt" disabled>Turn ON (locked)</option></select></div>
 <div id="gtCount"><label for="gtMinutes">After</label><div class="timer-unit"><input id="gtMinutes" type="number" min="1" max="1440" value="10" inputmode="numeric"><span>minutes</span></div></div>
 <div id="gtClock" hidden><div class="timer-date-row"><div><label for="gtDate">Date (PKT)</label><input id="gtDate" type="date"></div><div><label for="gtTime">Time</label><input id="gtTime" type="time"></div></div></div>
-<div id="gtRunBox" hidden><label for="gtRun">Maximum ON duration</label><div class="timer-unit"><input id="gtRun" type="number" min="1" max="100" value="1" inputmode="numeric"><span>minutes</span></div></div>
+<div id="gtWeeklyFields" hidden><label>Repeat on</label><div class="weekly-days" aria-label="Days of week"><button id="gtDay0" type="button" aria-pressed="true">Mon</button><button id="gtDay1" type="button" aria-pressed="true">Tue</button><button id="gtDay2" type="button" aria-pressed="true">Wed</button><button id="gtDay3" type="button" aria-pressed="true">Thu</button><button id="gtDay4" type="button" aria-pressed="true">Fri</button><button id="gtDay5" type="button" aria-pressed="false">Sat</button><button id="gtDay6" type="button" aria-pressed="false">Sun</button></div><label for="gtWeeklyTime">Time (PKT)</label><input type="time" id="gtWeeklyTime"></div><div id="gtRunBox" hidden><label for="gtRun">Maximum ON duration</label><div class="timer-unit"><input id="gtRun" type="number" min="1" max="100" value="1" inputmode="numeric"><span>minutes</span></div></div>
 </div>
 <p id="gtLock">Scheduled ON is locked until independent safety protection is verified.</p><small>Timers never extend the configured relay run limit.</small>
 <div class="timer-actions"><button id="gtSet" type="button" disabled>Set timer</button><button id="gtCancel" class="timer-cancel" type="button" disabled>Cancel</button></div>
-<div class="timer-status" role="status"><strong id="gtSummary">Checking timer…</strong><small id="gtDetail">One-time timer</small></div>
+<div class="timer-status" role="status"><strong id="gtSummary">Checking timer…</strong><small id="gtDetail">One-time timer</small></div><div id="gtWeeklyPanel" hidden><div class="weekly-tools"><button id="gtNewWeekly" type="button">New schedule</button></div><p id="gtWeeklyNotice" role="status">Checking recurring schedules…</p><div id="gtWeeklyList" class="weekly-list"></div></div>
 </div></article>
 <footer id="updated">Home Wi-Fi</footer>
 </main>
@@ -104,12 +115,80 @@ const el=id=>document.getElementById(id);
 
 const timerStates={motor:null,geyser:null}, timerModes={motor:'delay',geyser:'delay'};
 const tp=t=>t==='geyser'?'gt':'mt';
-const timerCmd=a=>a==='cancel'||(typeof a==='string'&&a.startsWith('timer:'));
+
+const weeklyCmd=a=>typeof a==='string'&&a.startsWith('weekly:');
+const oneShotCmd=a=>a==='cancel'||(typeof a==='string'&&a.startsWith('timer:'));
+const weeklyEdits={motor:-1,geyser:-1},weeklyDays={motor:31,geyser:31},weeklyRender={motor:'',geyser:''};
+const dayNames=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+function updateDays(target){
+ const p=tp(target);
+ for(let i=0;i<7;i++)el(p+'Day'+i).setAttribute?.('aria-pressed',String(!!(weeklyDays[target]&(1<<i))));
+}
+function showWeekly(target){
+ const p=tp(target),v=timerStates[target],w=v?.state.weekly,ready=w?.supported===true&&w.ready;
+ const busy=!!v?.cmd&&['queued','delivered'].includes(v.cmd.stage);
+ const editing=weeklyEdits[target],onAllowed=!!v?.t.allowOn&&v.state.limit>=60;
+ const entries=w?.entries||[],notice=el(p+'WeeklyNotice');
+ el(p+'WeeklyPanel').hidden=timerModes[target]!=='repeat';
+ if(notice){
+   notice.textContent=!w?'Update ESP32 firmware for recurring schedules.':!ready?'Schedule storage unavailable.':busy&&weeklyCmd(v.cmd.action)?'Waiting for ESP32 acknowledgement…':v.cmd&&weeklyCmd(v.cmd.action)&&['expired','rejected'].includes(v.cmd.stage)?'Schedule request '+v.cmd.stage+'. Retry if needed.':!w.clock?'Waiting for clock sync. Saved schedules remain stored.':entries.length+' / 10 saved · '+(editing<0?'New schedule':('Editing schedule '+(editing+1)))+' · '+w.last;
+ }
+ el(p+'Set').textContent=timerModes[target]==='repeat'?(editing<0?'Save schedule':'Save & enable'):'Set timer';
+ if(timerModes[target]==='repeat')el(p+'Set').disabled=!ready||busy||(editing<0&&entries.length>=10);
+ const key=JSON.stringify([entries,ready,busy,onAllowed]);
+ if(key!==weeklyRender[target]){
+   weeklyRender[target]=key;
+   el(p+'WeeklyList').innerHTML=entries.map(e=>{
+     const days=dayNames.filter((_,i)=>e.days&(1<<i)).join(', ');
+     const time=String(Math.floor(e.minute/60)).padStart(2,'0')+':'+String(e.minute%60).padStart(2,'0');
+     const next=e.next?new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Karachi',weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(e.next*1000))+' PKT':'—';
+     const disabled=!ready||busy?' disabled':'';
+     const enableDisabled=disabled||(!e.enabled&&e.on&&(!onAllowed||e.run>v.state.limit))?' disabled':'';
+     return '<div class="weekly-entry"><strong>'+time+' · '+(e.on?'Turn ON':'Turn OFF')+'</strong><small>'+days+(e.on?' · '+e.run/60+' min':'')+' · '+(e.enabled?'Enabled':'Paused')+'</small><small>Next: '+next+'</small><div class="weekly-tools"><button type="button" data-op="edit" data-slot="'+e.slot+'"'+disabled+'>Edit</button><button type="button" data-op="enable" data-slot="'+e.slot+'"'+enableDisabled+'>'+(e.enabled?'Pause':'Enable')+'</button><button type="button" data-op="delete" data-slot="'+e.slot+'"'+disabled+'>Delete</button></div></div>';
+   }).join('');
+ }
+}
+function initWeekly(target,send,next){
+ const p=tp(target);
+ el(p+'WeeklyTime').value=next.slice(11,16);
+ el(p+'Repeat').onclick=()=>{timerModes[target]='repeat';timerFields(target);};
+ for(let i=0;i<7;i++)el(p+'Day'+i).onclick=()=>{weeklyDays[target]^=1<<i;updateDays(target);};
+ el(p+'NewWeekly').onclick=()=>{weeklyEdits[target]=-1;weeklyDays[target]=31;el(p+'Action').value='off';updateDays(target);timerFields(target);};
+ el(p+'WeeklyList').onclick=e=>{
+   const b=e.target.closest?.('button[data-op]'),v=timerStates[target];if(!b||b.disabled||!v?.state.weekly?.ready)return;
+   const slot=Number(b.dataset.slot),entry=v.state.weekly.entries.find(x=>x.slot===slot);if(!entry)return;
+   if(b.dataset.op==='edit'){
+     weeklyEdits[target]=slot;weeklyDays[target]=entry.days;
+     el(p+'WeeklyTime').value=String(Math.floor(entry.minute/60)).padStart(2,'0')+':'+String(entry.minute%60).padStart(2,'0');
+     el(p+'Action').value=entry.on&&v.t.allowOn?'on':'off';if(entry.on)el(p+'Run').value=String(entry.run/60);
+     updateDays(target);timerFields(target);
+   }else if(b.dataset.op==='enable')send('weekly:enable:'+slot+':'+(entry.enabled?0:1),target);
+   else if(b.dataset.op==='delete'){
+     if(weeklyEdits[target]===slot)weeklyEdits[target]=-1;
+     send('weekly:delete:'+slot,target);
+   }
+ };
+}
+function saveWeekly(target,send,v,action,run){
+ const p=tp(target),w=v.state.weekly;
+ const m=/^([01][0-9]|2[0-3]):([0-5][0-9])$/.exec(el(p+'WeeklyTime').value);
+ if(!w?.ready||!m||!weeklyDays[target]||!['on','off'].includes(action)||
+   (action==='on'&&(!v.t.allowOn||!Number.isInteger(run)||run<60||run>v.state.limit))){
+   el(p+'WeeklyNotice').textContent='Select at least one day, a valid time and an allowed ON duration.';return;
+ }
+ const slot=weeklyEdits[target]>=0?weeklyEdits[target]:Array.from({length:10},(_,i)=>i).find(i=>!w.entries.some(e=>e.slot===i));
+ if(slot===undefined){el(p+'WeeklyNotice').textContent='Ten schedules saved. Delete one before adding another.';return;}
+ weeklyEdits[target]=slot;
+ return send('weekly:set:'+slot+':'+weeklyDays[target]+':'+(Number(m[1])*60+Number(m[2]))+':'+run+':'+action,target);
+}
+
+const timerCmd=a=>oneShotCmd(a)||weeklyCmd(a);
 const fmtTimer=n=>{n=Math.max(0,Math.ceil(n));return (n>=3600?Math.floor(n/3600)+':':'')+String(Math.floor(n%3600/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');};
 function timerFields(target){
- const p=tp(target),at=timerModes[target]==='at',on=el(p+'Action').value==='on';
- el(p+'Delay').setAttribute?.('aria-pressed',String(!at));el(p+'At').setAttribute?.('aria-pressed',String(at));
- el(p+'Count').hidden=at;el(p+'Clock').hidden=!at;el(p+'RunBox').hidden=!on;
+ const p=tp(target),at=timerModes[target]==='at',repeat=timerModes[target]==='repeat',on=el(p+'Action').value==='on';
+ el(p+'Delay').setAttribute?.('aria-pressed',String(!at&&!repeat));el(p+'At').setAttribute?.('aria-pressed',String(at));el(p+'Repeat').setAttribute?.('aria-pressed',String(repeat));
+ el(p+'Count').hidden=at||repeat;el(p+'Clock').hidden=!at;el(p+'WeeklyFields').hidden=!repeat;el(p+'RunBox').hidden=!on;
+ const v=timerStates[target];el(p+'Set').disabled=!v||v.t.automatic||!!(v.cmd&&['queued','delivered'].includes(v.cmd.stage));showWeekly(target);
 }
 function showTimer(target,state,available,cmd=null){
  const p=tp(target),t=state?.timer,supported=t?.supported===true,usable=supported&&available;
@@ -126,23 +205,23 @@ function showTimer(target,state,available,cmd=null){
  el(p+'At').disabled=!usable||!t.clock;
  if(usable&&!t.clock&&timerModes[target]==='at')timerModes[target]='delay';
  el(p+'Set').disabled=!usable||t.automatic||remoteBusy;
- el(p+'Cancel').disabled=!usable||(!active&&!(remoteBusy&&timerCmd(cmd.action)));
+ el(p+'Cancel').disabled=!usable||(!active&&!(remoteBusy&&oneShotCmd(cmd.action)));
  el(p+'Cancel').textContent=t?.automatic?'Cancel & stop':'Cancel';
  if(!usable){
    el(p+'Summary').textContent=supported?'Timer status unavailable':state?'Update controller for timers':'Timer unavailable';
    el(p+'Detail').textContent='No live timer feedback';
- }else if(remoteBusy&&timerCmd(cmd.action)){
+ }else if(remoteBusy&&oneShotCmd(cmd.action)){
    el(p+'Summary').textContent='Sending timer request…';el(p+'Detail').textContent='Waiting for ESP32 acknowledgement';
  }else if(!active){
    el(p+'Summary').textContent='No active timer';
-   el(p+'Detail').textContent=cmd&&timerCmd(cmd.action)&&['expired','rejected'].includes(cmd.stage)?'Timer request '+cmd.stage+' · retry if needed':t.last;
+   el(p+'Detail').textContent=cmd&&oneShotCmd(cmd.action)&&['expired','rejected'].includes(cmd.stage)?'Timer request '+cmd.stage+' · retry if needed':t.last;
  }else{
    drawTimer(target);
  }
  timerFields(target);
 }
 function drawTimer(target){
- const p=tp(target),v=timerStates[target];if(!v||v.t.action==='none'||(v.cmd&&timerCmd(v.cmd.action)&&['queued','delivered'].includes(v.cmd.stage)))return;
+ const p=tp(target),v=timerStates[target];if(!v||v.t.action==='none'||(v.cmd&&oneShotCmd(v.cmd.action)&&['queued','delivered'].includes(v.cmd.stage)))return;
  const t=v.t,n=Math.max(0,t.remaining-Math.floor((Date.now()-v.seen)/1000));
  el(p+'Summary').textContent=t.action.toUpperCase()+(n>0?' in '+fmtTimer(n):' deadline reached');
  const absolute=t.mode==='at'&&t.due?new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Karachi',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(t.due*1000))+' PKT · ':'';
@@ -152,7 +231,7 @@ function initTimers(send){
  for(const target of ['motor','geyser']){
   const p=tp(target);
   const next=new Date(Date.now()+5*3600000+5*60000).toISOString();
-  el(p+'Date').value=next.slice(0,10);el(p+'Time').value=next.slice(11,16);
+  el(p+'Date').value=next.slice(0,10);el(p+'Time').value=next.slice(11,16);initWeekly(target,send,next);
   el(p+'Delay').onclick=()=>{timerModes[target]='delay';timerFields(target)};
   el(p+'At').onclick=()=>{timerModes[target]='at';timerFields(target)};
   el(p+'Action').onchange=()=>timerFields(target);
@@ -161,6 +240,7 @@ function initTimers(send){
     const action=el(p+'Action').value,mode=timerModes[target];
     const val=mode==='delay'?Number(el(p+'Minutes').value)*60:Date.parse(el(p+'Date').value+'T'+el(p+'Time').value+':00+05:00')/1000;
     const run=action==='on'?Number(el(p+'Run').value)*60:0;
+    if(mode==='repeat')return saveWeekly(target,send,v,action,run);
     const now=Math.floor(Date.now()/1000);
     if(!['off','on'].includes(action)||!Number.isInteger(val)||(mode==='delay'?(val<60||val>86400):(val<=now||val-now>604800))||
        (action==='on'&&(!v.t.allowOn||!Number.isInteger(run)||run<60||run>v.state.limit))){
@@ -284,7 +364,7 @@ async function request(action,target='motor'){
     if(start||isTimer)headers['X-Start-Token']=chosen;
     if(forGeyser)gToken='';else token='';
     el(forGeyser?'gOn':'on').disabled=true;
-    if(isTimer){el(tp(target)+'Summary').textContent='Sending timer request…';el(tp(target)+'Set').disabled=true;}
+    if(isTimer){el(tp(target)+(weeklyCmd(action)?'WeeklyNotice':'Summary')).textContent='Sending '+(weeklyCmd(action)?'schedule':'timer')+' request…';el(tp(target)+'Set').disabled=true;}
     else el(forGeyser?'gNotice':'notice').textContent='Switching…';
   }else polling=true;
   const controller=new AbortController();
@@ -298,7 +378,7 @@ async function request(action,target='motor'){
     if((d.relay!==null&&typeof d.relay!=='boolean')||typeof d.pending!=='boolean'||typeof d.age!=='number')throw Error();
     if(seq===generation){
       show(d);
-      if(res.status===409){if(isTimer)el(tp(target)+'Detail').textContent='Timer rejected. Check the controller state and try again.';else el(forGeyser?'gNotice':'notice').textContent='Request rejected. Check the current state.';}
+      if(res.status===409){if(isTimer)el(tp(target)+(weeklyCmd(action)?'WeeklyNotice':'Detail')).textContent='Request rejected. Check the controller state and try again.';else el(forGeyser?'gNotice':'notice').textContent='Request rejected. Check the current state.';}
     }
   }catch(e){
     if(seq===generation)unknown('State unknown. OFF is not confirmed. Use the independent physical cutoff.');
@@ -322,5 +402,6 @@ document.addEventListener('visibilitychange',()=>{
 request();
 setInterval(()=>{renderWater();request()},1000);
 </script></body></html>)HTML";
+
 
 

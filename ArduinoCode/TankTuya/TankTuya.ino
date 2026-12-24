@@ -12,6 +12,8 @@
 #include "secrets.h"
 #include "Control.h"
 #include "Timer.h"
+#include "Weekly.h"
+#include <Preferences.h>
 #include "SensorFilter.h"
 #include "Dashboard.h"
 #if __has_include("geyser-secrets.h")
@@ -68,11 +70,25 @@ IPAddress geyserIP(GEYSER_IP[0],GEYSER_IP[1],GEYSER_IP[2],GEYSER_IP[3]);
 LynkTuyaDevice<GEYSER_PROTOCOL> geyserDevice(geyserIP,GEYSER_LOCAL_KEY);
 Control geyserControl(GEYSER_MAX_RUN_SECONDS*1000UL);
 RelayTimer geyserTimer;
+WeeklyBook geyserWeekly;
 bool geyserWorkerReady=false;
 #endif
 WebServer server(80);
 Control control(MAX_RUN_SECONDS*1000UL);
 RelayTimer motorTimer;
+WeeklyBook motorWeekly;
+Preferences weeklyPrefs;
+bool weeklyPrefsReady=false;
+bool storeWeekly(const char *key,const WeeklyData &data) {
+  return weeklyPrefsReady && weeklyPrefs.putBytes(key,&data,sizeof(data))==sizeof(data);
+}
+void loadWeekly(WeeklyBook &book,const char *key) {
+  WeeklyData data;
+  bool ok=weeklyPrefsReady;
+  if(ok && weeklyPrefs.isKey(key))
+    ok=weeklyPrefs.getBytesLength(key)==sizeof(data) && weeklyPrefs.getBytes(key,&data,sizeof(data))==sizeof(data);
+  book.restore(data,ok);
+}
 SemaphoreHandle_t stateLock;
 std::atomic<bool> linkLost(false);
 String bootId;
@@ -154,8 +170,10 @@ void tickLocked() {
   const auto epoch=timerEpoch();
   const bool sensorOk=sampled && isfinite(distanceCm) && now-lastSample<13000 &&
     distanceCm>SENSOR_TO_FULL_CM;
+  motorWeekly.tick(control,motorTimer,now,epoch,ENABLE_SCHEDULED_MOTOR_ON,sensorOk,[](const WeeklyData &d){return storeWeekly("motor",d);});
   motorTimer.tick(control,now,epoch,ENABLE_SCHEDULED_MOTOR_ON,sensorOk);
 #if ENABLE_GEYSER_CONTROL
+  geyserWeekly.tick(geyserControl,geyserTimer,now,epoch,ENABLE_SCHEDULED_GEYSER_ON,true,[](const WeeklyData &d){return storeWeekly("geyser",d);});
   geyserTimer.tick(geyserControl,now,epoch,ENABLE_SCHEDULED_GEYSER_ON,true);
 #endif
 }
@@ -283,15 +301,33 @@ String timerJson(const RelayTimer &t,uint32_t now,uint32_t epoch,bool allowOn) {
     unsigned(t.remaining(now,epoch)),unsigned(t.dueEpoch),unsigned(t.runSeconds),t.automatic?"true":"false",t.last);
   return String(buf);
 }
+String weeklyJson(const WeeklyBook &book,uint32_t epoch) {
+  String out;out.reserve(1500);
+  out=R"({"supported":true,"ready":)";
+  out+=book.writable?"true":"false";
+  out+=R"(,"clock":)";out+=epoch>=TIMER_VALID_CLOCK?"true":"false";
+  out+=R"(,"last":")";out+=book.last;out+=R"(","entries":[)";
+  bool first=true;
+  for(unsigned slot=0;slot<WEEKLY_SLOTS;++slot) {
+    const auto &e=book.data.entries[slot];if(!e.used())continue;
+    if(!first)out+=',';first=false;
+    char b[160];
+    snprintf(b,sizeof(b),R"({"slot":%u,"days":%u,"minute":%u,"run":%u,"on":%s,"enabled":%s,"next":%u})",slot,unsigned(e.days),unsigned(e.minute),unsigned(e.run),e.on()?"true":"false",e.enabled()?"true":"false",unsigned(weeklyNext(e,epoch)));
+    out+=b;
+  }
+  out+="]}";return out;
+}
 String makeStatus(bool remote, bool remoteGeyser) {
   xSemaphoreTake(stateLock,portMAX_DELAY);
   tickLocked();
   Control s=control;
   RelayTimer mt=motorTimer;
+  WeeklyBook mw=motorWeekly;
   const uint32_t statusNow=millis(),epoch=timerEpoch();
 #if ENABLE_GEYSER_CONTROL
   Control g=geyserControl;
   RelayTimer gt=geyserTimer;
+  WeeklyBook gw=geyserWeekly;
   bool gAvailable=geyserWorkerReady;
 #endif
   uint32_t seconds=s.desiredOn?(statusNow-s.started)/1000:0;
@@ -308,6 +344,7 @@ String makeStatus(bool remote, bool remoteGeyser) {
   result.remove(result.length()-1);
   result+=",\"timer\":";
   result+=timerJson(mt,statusNow,epoch,ENABLE_SCHEDULED_MOTOR_ON);
+  result+=",\"weekly\":";result+=weeklyJson(mw,epoch);
 #if ENABLE_GEYSER_CONTROL
   char gj[450];
   const uint32_t gs=g.desiredOn?(statusNow-g.started)/1000:0;
@@ -320,6 +357,7 @@ String makeStatus(bool remote, bool remoteGeyser) {
   result+=gJson;
   result+=",\"timer\":";
   result+=timerJson(gt,statusNow,epoch,ENABLE_SCHEDULED_GEYSER_ON);
+  result+=",\"weekly\":";result+=weeklyJson(gw,epoch);
   result+="}}";
 #else
   result+=R"(,"geyser":{"configured":false}})";
@@ -364,8 +402,9 @@ void timerCommand(bool forGeyser) {
     responseHeaders(); server.send(403,"text/plain","Missing control header"); return;
   }
   const String spec=server.arg("spec"),token=server.header("X-Start-Token");
-  TimerCommand cmd;
-  if(spec.length()>64 || !parseTimer(spec.c_str(),cmd)){
+  TimerCommand cmd; WeeklyCommand wc;
+  const bool recurring=parseWeekly(spec.c_str(),wc);
+  if(spec.length()>64 || (!recurring&&!parseTimer(spec.c_str(),cmd))){
     sendStatus(409);return;
   }
   bool ok=false;
@@ -375,10 +414,10 @@ void timerCommand(bool forGeyser) {
   if(forGeyser){
 #if ENABLE_GEYSER_CONTROL
     if(geyserWorkerReady && token==bootId+"-g-"+String(geyserControl.revision))
-      ok=geyserTimer.configure(geyserControl,cmd,now,epoch,ENABLE_SCHEDULED_GEYSER_ON);
+      ok=recurring?geyserWeekly.apply(geyserControl,wc,ENABLE_SCHEDULED_GEYSER_ON,[](const WeeklyData &d){return storeWeekly("geyser",d);}):geyserTimer.configure(geyserControl,cmd,now,epoch,ENABLE_SCHEDULED_GEYSER_ON);
 #endif
   }else if(token==bootId+"-"+String(control.revision))
-    ok=motorTimer.configure(control,cmd,now,epoch,ENABLE_SCHEDULED_MOTOR_ON);
+    ok=recurring?motorWeekly.apply(control,wc,ENABLE_SCHEDULED_MOTOR_ON,[](const WeeklyData &d){return storeWeekly("motor",d);}):motorTimer.configure(control,cmd,now,epoch,ENABLE_SCHEDULED_MOTOR_ON);
   xSemaphoreGive(stateLock);
   sendStatus(ok?202:409);
 }
@@ -403,8 +442,9 @@ void handleRemoteLine(const String &response, bool forGeyser, String &ackId, Str
   if (sscanf(response.c_str(),"%36s %64s %39s %lu %c",id,action,token,&expiry,&extra)!=4 ||
       strlen(id)!=36) return;
   const bool on=!strcmp(action,"on"),off=!strcmp(action,"off");
-  TimerCommand timerCmd;
-  if(!on && !off && !parseTimer(action,timerCmd))return;
+  TimerCommand timerCmd; WeeklyCommand wc;
+  const bool recurring=parseWeekly(action,wc);
+  if(!on && !off && !recurring && !parseTimer(action,timerCmd))return;
   bool accepted=false;
   xSemaphoreTake(stateLock,portMAX_DELAY);
   tickLocked();
@@ -413,7 +453,7 @@ void handleRemoteLine(const String &response, bool forGeyser, String &ackId, Str
     expiry>static_cast<unsigned long>(now) && expiry-static_cast<unsigned long>(now)<=20;
   if (valid && !forGeyser && ALLOW_REMOTE_MOTOR && String(token)==bootId+"-"+String(control.revision)) {
     if (off) {motorTimer.manualStop(control,millis(),"Remote stop"); accepted=true;}
-    else if (!on) accepted=motorTimer.configure(control,timerCmd,millis(),timerEpoch(),ENABLE_SCHEDULED_MOTOR_ON);
+    else if (!on) accepted=recurring?motorWeekly.apply(control,wc,ENABLE_SCHEDULED_MOTOR_ON,[](const WeeklyData &d){return storeWeekly("motor",d);}):motorTimer.configure(control,timerCmd,millis(),timerEpoch(),ENABLE_SCHEDULED_MOTOR_ON);
     else {
       float d,depth; int level; const char *sensor; uint32_t age;
       reading(d,depth,level,sensor,age);
@@ -427,7 +467,7 @@ void handleRemoteLine(const String &response, bool forGeyser, String &ackId, Str
   if (valid && forGeyser && ALLOW_REMOTE_GEYSER && geyserWorkerReady &&
       String(token)==bootId+"-g-"+String(geyserControl.revision)) {
     if (off) {geyserTimer.manualStop(geyserControl,millis(),"Remote stop"); accepted=true;}
-    else if (!on) accepted=geyserTimer.configure(geyserControl,timerCmd,millis(),timerEpoch(),ENABLE_SCHEDULED_GEYSER_ON);
+    else if (!on) accepted=recurring?geyserWeekly.apply(geyserControl,wc,ENABLE_SCHEDULED_GEYSER_ON,[](const WeeklyData &d){return storeWeekly("geyser",d);}):geyserTimer.configure(geyserControl,timerCmd,millis(),timerEpoch(),ENABLE_SCHEDULED_GEYSER_ON);
     else {
       accepted=geyserControl.start(millis(),geyserControl.revision);
       if(accepted)geyserTimer.manualStart(geyserControl);
@@ -584,6 +624,11 @@ void setup() {
   stateLock=xSemaphoreCreateMutex();
   if (!stateLock) {Serial.println("Cannot allocate state mutex"); for (;;) delay(1000);}
   bootId=String(esp_random(),HEX)+"-"+String(esp_random(),HEX);
+  weeklyPrefsReady=weeklyPrefs.begin("tankweekly",false);
+  loadWeekly(motorWeekly,"motor");
+#if ENABLE_GEYSER_CONTROL
+  loadWeekly(geyserWeekly,"geyser");
+#endif
   nin.setTimeout(2000);
   setupWiFi();
 #if ENABLE_TANK_OTA
@@ -650,5 +695,6 @@ void loop() {
   }
   delay(2);
 }
+
 
 

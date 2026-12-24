@@ -248,3 +248,20 @@ Replace COM3 with the detected USB port. OTA is wireless firmware upload, not wi
 
 See the [provisional low-voltage schematic](../../docs/tank-sensor-schematic.svg) and [project overview](../../README.md). The final as-built drawing and photos will be added after installation. Do not use the draft to wire mains loads.
 
+
+
+### Recurring weekly schedules
+
+In each relay's Custom timer panel select **Repeat**, choose weekdays, time
+(Pakistan time, UTC+05:00) and ON or OFF. ON requires a duration and the
+existing relay-specific scheduled-ON opt-in; the limit is unchanged.
+Save, edit, pause, enable or delete up to ten entries per relay. The local
+and authenticated remote dashboards use the same device-owned schedule
+list. Weekly entries are stored in NVS and survive normal reboot/OTA;
+one-shot timers and active ON requests do not survive reboot.
+A valid continuously advancing clock is required; missed starts are not
+replayed. Same-minute OFF wins, overlapping ON never extends an active
+run, and the existing relay/clock/sensor checks still apply. A manual OFF
+stops the active run but does not delete future recurring schedules.
+Use only with verified independent hardware protection; the network
+command is not a physical cutoff. Test first with loads disconnected.

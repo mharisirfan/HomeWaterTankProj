@@ -117,7 +117,23 @@ const respond=(i,d)=>calls[i].resolve({ok:true,json:async()=>d});
   assert.equal(nodes.state.textContent,'OFF');
   assert.equal(nodes.on.disabled,false);assert.equal(nodes.link.textContent,'Connected');
   assert.equal(nodes.distance.textContent,'80.0 cm');
-  console.log('Phone control states passed');
+  const weekly={supported:true,ready:true,clock:true,last:'Ready',entries:[]};
+  ctx.show({...data,timer,weekly,geyser:{...g,timer,weekly}});
+  nodes.mtRepeat.onclick();
+  assert.equal(nodes.mtWeeklyFields.hidden,false);
+  assert.equal(nodes.mtCount.hidden,true);
+  nodes.mtAction.value='off';nodes.mtWeeklyTime.value='06:30';
+  nodes.mtDay5.onclick(); // weekdays + Saturday
+  const mreq=nodes.mtSet.onclick(),wi=calls.length-1;
+  assert.equal(decodeURIComponent(calls[wi].url),'/api/motor/timer?spec=weekly:set:0:63:390:0:off');
+  respond(wi,{...data,timer,weekly:{...weekly,entries:[{slot:0,days:63,minute:390,run:0,on:false,enabled:true,next:0}]},geyser:{...g,timer,weekly}});
+  await mreq;assert.match(nodes.mtWeeklyList.innerHTML,/06:30/);
+  nodes.gtRepeat.onclick();nodes.gtAction.value='off';nodes.gtWeeklyTime.value='10:15';
+  const greq=nodes.gtSet.onclick(),wgi=calls.length-1;
+  assert.equal(decodeURIComponent(calls[wgi].url),'/api/geyser/timer?spec=weekly:set:0:31:615:0:off');
+  respond(wgi,{...data,timer,weekly,geyser:{...g,timer,weekly}});await greq;
+  console.log('Phone control states and independent recurring schedules passed');
 })().catch(e=>{console.error(e);process.exitCode=1});
+
 
 
