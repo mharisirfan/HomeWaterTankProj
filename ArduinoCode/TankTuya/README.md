@@ -1,6 +1,6 @@
 # TankTuya — ESP32-C3, tank sensor and NIN Tuya LAN controller
 
-A separate firmware variant. TankLocal and TankControl are unchanged. Manual only.
+A separate firmware variant. TankLocal and TankControl are unchanged. Manual switching and one-shot timers.
 No computer or Tuya cloud API calls are needed for local switch commands.
 An initial clock sync via NTP is required in real mode, just as in the standalone
 NIN test. A successful relay response is not proof of pump operation.
@@ -58,6 +58,36 @@ No automatic heater control. Network OFF and software run limits are not safety 
 The actual heater installation requires appropriate independent thermostat, thermal cutoff,
 safe isolation, electrical protection and qualified review. Do not rely on software alone.
 
+## Custom timers (Motor and Geyser)
+
+Both control.local and the authenticated internet dashboard show the same ESP32-owned
+one-shot timer for each breaker. Choose a countdown in minutes (1–1440), or an
+explicit date/time in Pakistan time (PKT, UTC+5; within the next seven days).
+Scheduling a new timer replaces that relay's pending timer; the other relay stays
+unchanged. A timer cannot extend the existing configured maximum run time.
+
+- Scheduled OFF and cancellation are available once the controller is reachable.
+- Scheduled ON is implemented but locked by default. It requires separate physical
+  protection review for each connected appliance. Motor requires independent
+  overflow/dry-run/overload protection; Geyser requires an independent thermostat
+  and thermal cutoff. The firmware checks a fresh non-full tank sensor at Motor ON.
+  The private compile-time flags ENABLE_SCHEDULED_MOTOR_ON and
+  ENABLE_SCHEDULED_GEYSER_ON default to zero. Do not enable them on an unprotected load.
+- If enabled after verification, ON requires a bounded duration no longer than
+  the configured relay run limit; a successful start request immediately arms
+  a non-extendable automatic OFF timer. Cancel & stop requests an immediate OFF.
+  A missed, blocked or disconnected scheduled ON is skipped, not retried.
+- Manual OFF cancels that relay's timer. Manual ON cancels a pending ON timer;
+  it preserves a pending OFF. OFF is best effort and needs actual relay feedback.
+- Timers use monotonic countdowns; clock schedules use UTC from NTP. Timers are
+  RAM-only and cancelled on reboot/OTA. The existing boot path verifies OFF.
+  An offline relay, Wi-Fi loss or power failure can prevent execution of OFF.
+  No automatic recurring schedules or automatic restart.
+- Remote scheduling shares the two existing authenticated expiring mailboxes;
+  the website cannot mark a timer armed until the ESP32 reports it. No additional
+  database tables, credentials or paid services are required. Older firmware
+  remains compatible with manual switching, but must be updated to expose timers.
+
 ## Behavior
 - UI displays the last verified relay state, or Unknown. POST responses indicate
   a queued command, not confirmation. Read-back is required; polling continues.
@@ -90,6 +120,8 @@ From this folder:
 ```sh
 g++ -std=c++11 -Wall -Wextra tests/control.cpp -o /tmp/tank-tuya-control
 /tmp/tank-tuya-control
+g++ -std=c++11 -Wall -Wextra tests/timer.cpp -o /tmp/tank-timer
+/tmp/tank-timer
 node tests/ui.cjs
 ```
 The tests exercise the pure state machine and browser UI, not the real network
@@ -177,3 +209,4 @@ pio device monitor --port COM3 --baud 115200
 Replace COM3 with the detected USB port. OTA is wireless firmware upload, not wireless serial logging. Authenticated runtime logging is a future enhancement.
 
 See the [provisional low-voltage schematic](../../docs/tank-sensor-schematic.svg) and [project overview](../../README.md). The final as-built drawing and photos will be added after installation. Do not use the draft to wire mains loads.
+

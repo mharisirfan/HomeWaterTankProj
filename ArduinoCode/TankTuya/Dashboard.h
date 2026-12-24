@@ -31,6 +31,25 @@ small,footer,p{font-size:14px;color:#52697a;line-height:1.45}
 button{flex:1;border:0;color:white;font:bold 16px system-ui;border-radius:13px;background:#007456;padding:17px 3px;touch-action:manipulation}
 button:disabled{opacity:.35}#off,#gOff{background:#ba293b}
 #buttons,.relay-buttons{margin:16px 0}#switch2{margin-top:14px;background:#52697a}#hint{font-size:13px}footer{text-align:center;font-size:13px}
+
+.timer-panel{border-top:1px solid #dfebee;margin-top:16px;padding-top:16px;display:grid;gap:10px}
+.timer-panel h3{font-size:16px;margin:0;color:#103349}
+.timer-modes{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:12px;background:#edf3f5}
+.timer-modes button{color:#476375;background:transparent;padding:10px 4px;font-size:14px}
+.timer-modes button[aria-pressed=true]{color:#103349;background:white;box-shadow:0 1px 5px #15394b14}
+.timer-panel label{display:block;font-size:13px;font-weight:600;color:#52697a;margin:0 0 5px}
+.timer-panel input,.timer-panel select{min-width:0;width:100%;padding:11px 9px;border:1px solid #c9dce2;border-radius:10px;color:#103349;background:white;font:16px system-ui}
+.timer-fields{display:grid;gap:9px}
+.timer-date-row{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:8px}
+.timer-unit{display:flex;align-items:center;gap:8px}
+.timer-unit span{color:#52697a;font-size:13px}
+.timer-actions{display:grid;grid-template-columns:1fr auto;gap:8px}
+.timer-actions button{font-size:14px;padding:12px 10px;background:#103349}
+.timer-actions .timer-cancel{background:#eaf1f3;color:#103349}
+.timer-status{background:#edf5f6;border-radius:11px;padding:11px}
+.timer-status strong{display:block;font-size:14px;color:#103349}
+.timer-status small{display:block;overflow-wrap:anywhere}
+.timer-panel [hidden]{display:none!important}
 </style></head>
 <body><main>
 <header><h1>Control</h1><span role="status" id="link">Connecting</span></header>
@@ -44,19 +63,116 @@ button:disabled{opacity:.35}#off,#gOff{background:#ba293b}
 <div><small>Request time / limit</small><b id="time">—</b></div></section>
 <p id="notice" role="status">Checking controller…</p>
 <section id="buttons"><button id="on" disabled>Turn ON</button><button id="off">Turn OFF</button></section>
-<p id="hint">Manual control only</p></article>
+<p id="hint">Manual control only</p><div class="timer-panel" aria-label="Custom timer">
+<h3>Custom timer</h3>
+<div class="timer-modes"><button id="mtDelay" type="button" aria-pressed="true">In X minutes</button><button id="mtAt" type="button" aria-pressed="false">At a time</button></div>
+<div class="timer-fields">
+<div><label for="mtAction">Action</label><select id="mtAction"><option value="off" selected>Turn OFF</option><option value="on" id="mtOnOpt" disabled>Turn ON (locked)</option></select></div>
+<div id="mtCount"><label for="mtMinutes">After</label><div class="timer-unit"><input id="mtMinutes" type="number" min="1" max="1440" value="10" inputmode="numeric"><span>minutes</span></div></div>
+<div id="mtClock" hidden><div class="timer-date-row"><div><label for="mtDate">Date (PKT)</label><input id="mtDate" type="date"></div><div><label for="mtTime">Time</label><input id="mtTime" type="time"></div></div></div>
+<div id="mtRunBox" hidden><label for="mtRun">Maximum ON duration</label><div class="timer-unit"><input id="mtRun" type="number" min="1" max="100" value="1" inputmode="numeric"><span>minutes</span></div></div>
+</div>
+<p id="mtLock">Scheduled ON is locked until independent safety protection is verified.</p><small>Timers never extend the configured relay run limit.</small>
+<div class="timer-actions"><button id="mtSet" type="button" disabled>Set timer</button><button id="mtCancel" class="timer-cancel" type="button" disabled>Cancel</button></div>
+<div class="timer-status" role="status"><strong id="mtSummary">Checking timer…</strong><small id="mtDetail">One-time timer</small></div>
+</div></article>
 <article aria-labelledby="switch2-title">
 <header><h2 id="switch2-title">Geyser</h2><span id="gMode" class="unconfigured">Not configured</span></header>
 <section class="relay-run"><div><small>Reported relay</small><b id="gState">Unknown</b></div>
 <div><small>Request time / limit</small><b id="gTime">—</b></div></section>
 <p id="gNotice" role="status">Available when configured.</p>
 <section class="relay-buttons"><button id="gOn" disabled>Turn ON</button><button id="gOff" disabled>Turn OFF</button></section>
-</article>
+<div class="timer-panel" aria-label="Custom timer">
+<h3>Custom timer</h3>
+<div class="timer-modes"><button id="gtDelay" type="button" aria-pressed="true">In X minutes</button><button id="gtAt" type="button" aria-pressed="false">At a time</button></div>
+<div class="timer-fields">
+<div><label for="gtAction">Action</label><select id="gtAction"><option value="off" selected>Turn OFF</option><option value="on" id="gtOnOpt" disabled>Turn ON (locked)</option></select></div>
+<div id="gtCount"><label for="gtMinutes">After</label><div class="timer-unit"><input id="gtMinutes" type="number" min="1" max="1440" value="10" inputmode="numeric"><span>minutes</span></div></div>
+<div id="gtClock" hidden><div class="timer-date-row"><div><label for="gtDate">Date (PKT)</label><input id="gtDate" type="date"></div><div><label for="gtTime">Time</label><input id="gtTime" type="time"></div></div></div>
+<div id="gtRunBox" hidden><label for="gtRun">Maximum ON duration</label><div class="timer-unit"><input id="gtRun" type="number" min="1" max="100" value="1" inputmode="numeric"><span>minutes</span></div></div>
+</div>
+<p id="gtLock">Scheduled ON is locked until independent safety protection is verified.</p><small>Timers never extend the configured relay run limit.</small>
+<div class="timer-actions"><button id="gtSet" type="button" disabled>Set timer</button><button id="gtCancel" class="timer-cancel" type="button" disabled>Cancel</button></div>
+<div class="timer-status" role="status"><strong id="gtSummary">Checking timer…</strong><small id="gtDetail">One-time timer</small></div>
+</div></article>
 <footer id="updated">Home Wi-Fi</footer>
 </main>
 <script>
 
 const el=id=>document.getElementById(id);
+
+const timerStates={motor:null,geyser:null}, timerModes={motor:'delay',geyser:'delay'};
+const tp=t=>t==='geyser'?'gt':'mt';
+const timerCmd=a=>a==='cancel'||(typeof a==='string'&&a.startsWith('timer:'));
+const fmtTimer=n=>{n=Math.max(0,Math.ceil(n));return (n>=3600?Math.floor(n/3600)+':':'')+String(Math.floor(n%3600/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');};
+function timerFields(target){
+ const p=tp(target),at=timerModes[target]==='at',on=el(p+'Action').value==='on';
+ el(p+'Delay').setAttribute?.('aria-pressed',String(!at));el(p+'At').setAttribute?.('aria-pressed',String(at));
+ el(p+'Count').hidden=at;el(p+'Clock').hidden=!at;el(p+'RunBox').hidden=!on;
+}
+function showTimer(target,state,available,cmd=null){
+ const p=tp(target),t=state?.timer,supported=t?.supported===true,usable=supported&&available;
+ timerStates[target]=usable?{state,t,seen:Date.now(),cmd}:null;
+ const active=supported&&t.action!=='none',remoteBusy=!!cmd&&['queued','delivered'].includes(cmd.stage);
+ const onAllowed=usable&&t.allowOn&&state.limit>=60;
+ el(p+'OnOpt').disabled=!onAllowed;
+ el(p+'OnOpt').textContent=onAllowed?'Turn ON':'Turn ON (locked)';
+ if(!onAllowed&&el(p+'Action').value==='on')el(p+'Action').value='off';
+ const max=Math.floor((state?.limit||60)/60);
+ el(p+'Run').max=String(Math.max(1,max));
+ if(Number(el(p+'Run').value)>max)el(p+'Run').value=String(Math.max(1,max));
+ el(p+'Lock').textContent=onAllowed?'Scheduled ON stops automatically at the chosen duration.':'Scheduled ON is locked until independent safety protection is verified.';
+ el(p+'At').disabled=!usable||!t.clock;
+ if(usable&&!t.clock&&timerModes[target]==='at')timerModes[target]='delay';
+ el(p+'Set').disabled=!usable||t.automatic||remoteBusy;
+ el(p+'Cancel').disabled=!usable||(!active&&!(remoteBusy&&timerCmd(cmd.action)));
+ el(p+'Cancel').textContent=t?.automatic?'Cancel & stop':'Cancel';
+ if(!usable){
+   el(p+'Summary').textContent=supported?'Timer status unavailable':state?'Update controller for timers':'Timer unavailable';
+   el(p+'Detail').textContent='No live timer feedback';
+ }else if(remoteBusy&&timerCmd(cmd.action)){
+   el(p+'Summary').textContent='Sending timer request…';el(p+'Detail').textContent='Waiting for ESP32 acknowledgement';
+ }else if(!active){
+   el(p+'Summary').textContent='No active timer';
+   el(p+'Detail').textContent=cmd&&timerCmd(cmd.action)&&['expired','rejected'].includes(cmd.stage)?'Timer request '+cmd.stage+' · retry if needed':t.last;
+ }else{
+   drawTimer(target);
+ }
+ timerFields(target);
+}
+function drawTimer(target){
+ const p=tp(target),v=timerStates[target];if(!v||v.t.action==='none'||(v.cmd&&timerCmd(v.cmd.action)&&['queued','delivered'].includes(v.cmd.stage)))return;
+ const t=v.t,n=Math.max(0,t.remaining-Math.floor((Date.now()-v.seen)/1000));
+ el(p+'Summary').textContent=t.action.toUpperCase()+(n>0?' in '+fmtTimer(n):' deadline reached');
+ const absolute=t.mode==='at'&&t.due?new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Karachi',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(t.due*1000))+' PKT · ':'';
+ el(p+'Detail').textContent=absolute+(t.automatic?'Automatic OFF · ':'')+(t.action==='on'?'Auto OFF after '+t.run/60+' min · ':'')+(n>0?t.last:'Awaiting controller feedback');
+}
+function initTimers(send){
+ for(const target of ['motor','geyser']){
+  const p=tp(target);
+  const next=new Date(Date.now()+5*3600000+5*60000).toISOString();
+  el(p+'Date').value=next.slice(0,10);el(p+'Time').value=next.slice(11,16);
+  el(p+'Delay').onclick=()=>{timerModes[target]='delay';timerFields(target)};
+  el(p+'At').onclick=()=>{timerModes[target]='at';timerFields(target)};
+  el(p+'Action').onchange=()=>timerFields(target);
+  el(p+'Set').onclick=()=>{
+    const v=timerStates[target];if(!v||el(p+'Set').disabled)return;
+    const action=el(p+'Action').value,mode=timerModes[target];
+    const val=mode==='delay'?Number(el(p+'Minutes').value)*60:Date.parse(el(p+'Date').value+'T'+el(p+'Time').value+':00+05:00')/1000;
+    const run=action==='on'?Number(el(p+'Run').value)*60:0;
+    const now=Math.floor(Date.now()/1000);
+    if(!['off','on'].includes(action)||!Number.isInteger(val)||(mode==='delay'?(val<60||val>86400):(val<=now||val-now>604800))||
+       (action==='on'&&(!v.t.allowOn||!Number.isInteger(run)||run<60||run>v.state.limit))){
+       el(p+'Detail').textContent='Enter valid minutes/date and a duration within the configured limit.';return;
+    }
+    return send('timer:'+action+':'+mode+':'+val+':'+run,target);
+  };
+  el(p+'Cancel').onclick=()=>{if(!el(p+'Cancel').disabled)return send('cancel',target)};
+  timerFields(target);
+ }
+ setInterval(()=>{drawTimer('motor');drawTimer('geyser')},1000);
+}
+
 const clock=s=>String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
 let token='',gToken='',generation=0,polling=false,pending=false,last=0;
 function showGeyser(g){
@@ -68,6 +184,7 @@ function showGeyser(g){
   gToken=configured&&g.relay===false&&!g.pending&&!g.block?g.token:'';
   el('gOn').disabled=!gToken;
   el('gOff').disabled=!configured;
+  showTimer('geyser',g,configured);
 }
 function show(d){
   const stale=d.age>=13;
@@ -91,10 +208,12 @@ function show(d){
   token=(d.relay===false&&!d.pending&&!d.block)?d.token:'';
   last=Date.now();
   el('on').disabled=!token;
+  showTimer('motor',d,true);
   showGeyser(d.geyser);
 }
 function unknown(message){
   token=''; gToken='';
+  showTimer('motor',null,false);showTimer('geyser',null,false);
   el('on').disabled=true;
   el('gOn').disabled=el('gOff').disabled=true;
   el('gState').textContent='Unknown';el('gTime').textContent='—';el('gNotice').textContent=message;
@@ -107,8 +226,9 @@ function unknown(message){
   for(const k of ['distance','depth','level','time']) el(k).textContent='—';
 }
 async function request(action,target='motor'){
-  const start=action==='on',command=!!action;
-  const forGeyser=target==='geyser',chosen=forGeyser?gToken:token;
+  const start=action==='on',command=!!action,isTimer=timerCmd(action);
+  const forGeyser=target==='geyser',chosen=isTimer?timerStates[target]?.state.token:forGeyser?gToken:token;
+  if(isTimer&&(!chosen||pending||Date.now()-last>3500))return;
   if(start&&(!chosen||pending||Date.now()-last>3500))return;
   if(command&&forGeyser&&el('gOff').disabled)return;
   if(!command&&(polling||pending||document.hidden))return;
@@ -117,15 +237,16 @@ async function request(action,target='motor'){
   if(command){
     pending=true;
     headers['X-Tank-Control']='manual';
-    if(start)headers['X-Start-Token']=chosen;
+    if(start||isTimer)headers['X-Start-Token']=chosen;
     if(forGeyser)gToken='';else token='';
     el(forGeyser?'gOn':'on').disabled=true;
-    el(forGeyser?'gNotice':'notice').textContent='Switching…';
+    if(isTimer){el(tp(target)+'Summary').textContent='Sending timer request…';el(tp(target)+'Set').disabled=true;}
+    else el(forGeyser?'gNotice':'notice').textContent='Switching…';
   }else polling=true;
   const controller=new AbortController();
   const timer=setTimeout(()=>controller.abort(),3000);
   try{
-    const res=await fetch(command?'/api/'+target+'/'+action:'/api/status',{
+    const res=await fetch(command?'/api/'+target+'/'+(isTimer?'timer?spec='+encodeURIComponent(action):action):'/api/status',{
       method:command?'POST':'GET',cache:'no-store',headers,signal:controller.signal
     });
     if(!res.ok&&res.status!==409)throw Error();
@@ -133,7 +254,7 @@ async function request(action,target='motor'){
     if((d.relay!==null&&typeof d.relay!=='boolean')||typeof d.pending!=='boolean'||typeof d.age!=='number')throw Error();
     if(seq===generation){
       show(d);
-      if(res.status===409)el(forGeyser?'gNotice':'notice').textContent='Request rejected. Check the current state.';
+      if(res.status===409){if(isTimer)el(tp(target)+'Detail').textContent='Timer rejected. Check the controller state and try again.';else el(forGeyser?'gNotice':'notice').textContent='Request rejected. Check the current state.';}
     }
   }catch(e){
     if(seq===generation)unknown('State unknown. OFF is not confirmed. Use the independent physical cutoff.');
@@ -143,6 +264,7 @@ async function request(action,target='motor'){
     if(seq===generation)pending=false;
   }
 }
+initTimers(request);
 el('on').onclick=()=>request('on');
 el('off').onclick=()=>request('off');
 el('gOn').onclick=()=>request('on','geyser');
@@ -153,4 +275,5 @@ document.addEventListener('visibilitychange',()=>{
 request();
 setInterval(()=>request(),1000);
 </script></body></html>)HTML";
+
 
