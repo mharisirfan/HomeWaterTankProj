@@ -101,5 +101,14 @@ int main() {
   o.endOtaPoll();
   o.tick(6013,true);
   assert(!o.beginOtaPoll());
+  // Independent relay state and timers: Geyser expiration or network loss does not alter Motor.
+  Control motor(6000000),geyser(60000);
+  motor.tick(0,true);geyser.tick(0,true);
+  assert(motor.take(0)==Action::Stop && geyser.take(0)==Action::Stop);
+  motor.complete(1,true,true,false);geyser.complete(1,true,true,false);
+  assert(geyser.start(2,geyser.revision));assert(geyser.take(2)==Action::Start);geyser.complete(3,true,true,true);
+  assert(!motor.actualOn && motor.known && !motor.pending());
+  assert(motor.beginOtaPoll());assert(!geyser.beginOtaPoll());motor.endOtaPoll();geyser.endOtaPoll();
+  geyser.tick(4,false);assert(motor.known && !motor.actualOn && !motor.pending());
   puts("Tuya control and OTA interlock tests passed");
 }

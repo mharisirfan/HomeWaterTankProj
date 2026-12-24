@@ -1,0 +1,36 @@
+name: Compile TankTuya with both independent relays
+on:
+  push:
+    branches: [tank-cloud-remote]
+    paths:
+      - ArduinoCode/TankTuya/**
+      - .github/workflows/build-geyser.yml
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install PlatformIO in isolated environment
+        run: |
+          python3 -m venv "$RUNNER_TEMP/pio"
+          "$RUNNER_TEMP/pio/bin/python" -m pip install platformio==6.1.19
+          echo "$RUNNER_TEMP/pio/bin" >> "$GITHUB_PATH"
+      - name: Build both relays with dummy, never-deployed configuration
+        working-directory: ArduinoCode/TankTuya
+        run: |
+          set -euo pipefail
+          cp secrets.example.h secrets.h
+          cp cloud-secrets.example.h cloud-secrets.h
+          cp ota-secrets.example.h ota-secrets.h
+          cp geyser-secrets.example.h geyser-secrets.h
+          sed -i 's/ENABLE_TANK_CLOUD 0/ENABLE_TANK_CLOUD 1/' cloud-secrets.h
+          sed -i 's/ENABLE_TANK_OTA 0/ENABLE_TANK_OTA 1/;s/REPLACE_WITH_RANDOM_HEX_PASSWORD/000000000000000000000000000000000000000000000000/' ota-secrets.h
+          sed -i 's/ENABLE_GEYSER_CONTROL 0/ENABLE_GEYSER_CONTROL 1/;s/192,168,18,0/192,168,18,99/;s/REPLACE_WITH_KEY/0123456789abcdef/;s/ALLOW_REMOTE_GEYSER=false/ALLOW_REMOTE_GEYSER=true/' geyser-secrets.h
+          g++ -std=c++11 -Wall -Wextra tests/control.cpp -o /tmp/control && /tmp/control
+          node tests/ui.cjs
+          pio run -e tank_usb

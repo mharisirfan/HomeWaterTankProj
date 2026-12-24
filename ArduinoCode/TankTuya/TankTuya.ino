@@ -12,6 +12,12 @@
 #include "secrets.h"
 #include "Control.h"
 #include "Dashboard.h"
+#if __has_include("geyser-secrets.h")
+#include "geyser-secrets.h"
+#endif
+#ifndef ENABLE_GEYSER_CONTROL
+#define ENABLE_GEYSER_CONTROL 0
+#endif
 #if __has_include("ota-secrets.h")
 #include "ota-secrets.h"
 #endif
@@ -45,6 +51,16 @@ constexpr uint32_t CLOUD_SYNC_MS=2000; // Faster manual control; sensor sampling
 constexpr char HOSTNAME[]="control", RELAY_DP[]="108";
 IPAddress switchIP(192,168,18,20);
 LynkTuyaDevice<TUYA_V35> nin(switchIP,TUYA_LOCAL_KEY);
+#if ENABLE_GEYSER_CONTROL
+static_assert(sizeof(GEYSER_LOCAL_KEY)==17,"Geyser needs its own 16-character key");
+static_assert(GEYSER_MAX_RUN_SECONDS>=1 && GEYSER_MAX_RUN_SECONDS<=6000,"Invalid geyser run limit");
+static_assert(!(GEYSER_IP[0]==192 && GEYSER_IP[1]==168 && GEYSER_IP[2]==18 && GEYSER_IP[3]==20),
+              "Geyser and Motor must have different LAN IPs");
+IPAddress geyserIP(GEYSER_IP[0],GEYSER_IP[1],GEYSER_IP[2],GEYSER_IP[3]);
+LynkTuyaDevice<GEYSER_PROTOCOL> geyserDevice(geyserIP,GEYSER_LOCAL_KEY);
+Control geyserControl(GEYSER_MAX_RUN_SECONDS*1000UL);
+bool geyserWorkerReady=false;
+#endif
 WebServer server(80);
 Control control(MAX_RUN_SECONDS*1000UL);
 SemaphoreHandle_t stateLock;
@@ -96,7 +112,7 @@ void setupWiFi() {
 }
 void maintainWiFi() {
   if (WiFi.status()==WL_CONNECTED) {
-    if ((ENABLE_TUYA_CONTROL || ENABLE_TANK_CLOUD) && !ntpStarted) {
+    if ((ENABLE_TUYA_CONTROL || ENABLE_TANK_CLOUD || ENABLE_GEYSER_CONTROL) && !ntpStarted) {
       configTime(0,0,"pool.ntp.org","time.google.com");
       ntpStarted=true;
     }
@@ -107,9 +123,17 @@ void maintainWiFi() {
 // Called under stateLock. Loss invalidates any in-flight reply even after rapid reconnect.
 void tickLocked() {
   uint32_t now=millis();
-  if (linkLost.exchange(false)) control.tick(now,false);
+  if (linkLost.exchange(false)) {
+    control.tick(now,false);
+#if ENABLE_GEYSER_CONTROL
+    geyserControl.tick(now,false);
+#endif
+  }
   control.tick(now,WiFi.status()==WL_CONNECTED &&
                    (!ENABLE_TUYA_CONTROL || time(nullptr)>=1700000000));
+#if ENABLE_GEYSER_CONTROL
+  geyserControl.tick(now,geyserWorkerReady && WiFi.status()==WL_CONNECTED && time(nullptr)>=1700000000);
+#endif
 }
 void tuyaTask(void *) {
   bool simulatedOn=false;
@@ -142,6 +166,33 @@ void tuyaTask(void *) {
     vTaskDelay(pdMS_TO_TICKS(20));
   }
 }
+#if ENABLE_GEYSER_CONTROL
+// Separate client and task; an offline Geyser cannot block Motor's networking.
+void geyserTask(void *) {
+  for (;;) {
+    xSemaphoreTake(stateLock,portMAX_DELAY);
+    tickLocked();
+    Action a=geyserControl.take(millis());
+    xSemaphoreGive(stateLock);
+    if (a!=Action::None) {
+      bool ack=true,on=false,known=false;
+      if (a==Action::Start) ack=geyserDevice.turnOn(true,GEYSER_RELAY_DP);
+      if (a==Action::Stop) ack=geyserDevice.turnOff(true,GEYSER_RELAY_DP);
+      if (a!=Action::Read) vTaskDelay(pdMS_TO_TICKS(300));
+      known=geyserDevice.getRelayState(on,GEYSER_RELAY_DP);
+      xSemaphoreTake(stateLock,portMAX_DELAY);
+      tickLocked();
+      geyserControl.complete(millis(),ack,known,on);
+      xSemaphoreGive(stateLock);
+      if (a!=Action::Read || !known)
+        Serial.printf("Geyser %s: ack=%d, reported=%s\n",
+                      a==Action::Start?"ON":a==Action::Stop?"OFF":"read",
+                      int(ack),known?(on?"ON":"OFF"):"UNKNOWN");
+    }
+    vTaskDelay(pdMS_TO_TICKS(20));
+  }
+}
+#endif
 void sampleIfDue() {
   uint32_t now=millis();
   if (sampled && now-lastSample<SAMPLE_MS) return;
@@ -172,10 +223,14 @@ void responseHeaders() {
   server.sendHeader("Cache-Control","no-store");
   server.sendHeader("X-Frame-Options","DENY");
 }
-String makeStatus(bool remote) {
+String makeStatus(bool remote, bool remoteGeyser) {
   xSemaphoreTake(stateLock,portMAX_DELAY);
   tickLocked();
   Control s=control;
+#if ENABLE_GEYSER_CONTROL
+  Control g=geyserControl;
+  bool gAvailable=geyserWorkerReady;
+#endif
   uint32_t seconds=s.desiredOn?(millis()-s.started)/1000:0;
   float distance,depth; int level; const char *sensor; uint32_t age;
   reading(distance,depth,level,sensor,age);
@@ -186,13 +241,26 @@ String makeStatus(bool remote) {
     s.known?(s.actualOn?"true":"false"):"null",s.pending()?"true":"false",
     ENABLE_TUYA_CONTROL?"false":"true",unsigned(seconds),unsigned(MAX_RUN_SECONDS),
     unsigned(age/1000),sensor,level,distance,depth,s.blocked(),s.lastStop,bootId.c_str(),unsigned(s.revision),remote?"true":"false");
-  return String(json);
+  String result(json);
+  result.remove(result.length()-1);
+#if ENABLE_GEYSER_CONTROL
+  char gj[450];
+  const uint32_t gs=g.desiredOn?(millis()-g.started)/1000:0;
+  snprintf(gj,sizeof(gj),R"(,"geyser":{"configured":true,"relay":%s,"pending":%s,"seconds":%u,"limit":%u,"block":"%s","lastStop":"%s","token":"%s-g-%u","remote":%s}})",
+    g.known?(g.actualOn?"true":"false"):"null",g.pending()?"true":"false",
+    unsigned(gs),unsigned(GEYSER_MAX_RUN_SECONDS),g.blocked(),g.lastStop,bootId.c_str(),unsigned(g.revision),
+    (remoteGeyser && gAvailable)?"true":"false");
+  result+=gj;
+#else
+  result+=R"(,"geyser":{"configured":false}})";
+#endif
+  return result;
 }
 void sendStatus(int code) {
   responseHeaders();
-  server.send(code,"application/json",makeStatus(false));
+  server.send(code,"application/json",makeStatus(false,false));
 }
-void command(bool start) {
+void command(bool start, bool forGeyser) {
   if (server.header("X-Tank-Control")!="manual") {
     responseHeaders(); server.send(403,"text/plain","Missing control header"); return;
   }
@@ -200,8 +268,20 @@ void command(bool start) {
   xSemaphoreTake(stateLock,portMAX_DELAY);
   tickLocked();
   bool ok=true;
-  if (start) ok=token==bootId+"-"+String(control.revision) && control.start(millis(),control.revision);
-  else control.stop(millis(),"Manual stop");
+  if (forGeyser) {
+#if ENABLE_GEYSER_CONTROL
+    ok=geyserWorkerReady;
+    if (ok) {
+      if (start) ok=token==bootId+"-g-"+String(geyserControl.revision) && geyserControl.start(millis(),geyserControl.revision);
+      else geyserControl.stop(millis(),"Manual stop");
+    }
+#else
+    ok=false;
+#endif
+  } else {
+    if (start) ok=token==bootId+"-"+String(control.revision) && control.start(millis(),control.revision);
+    else control.stop(millis(),"Manual stop");
+  }
   xSemaphoreGive(stateLock);
   sendStatus(ok?202:409);
 }
@@ -219,8 +299,40 @@ void serveReading() {
 #if ENABLE_TANK_CLOUD
 // Network operations are isolated from the local HTTP server and Tuya task.
 // Cloud ON is a separate opt-in, unloaded bench only. No commands without valid TLS/time.
+void handleRemoteLine(const String &response, bool forGeyser, String &ackId, String &ackResult) {
+  if (response.length()==0 || response.length()>=150 || response=="NONE") return;
+  char id[37]={},action[4]={},token[40]={},extra=0;
+  unsigned long expiry=0;
+  if (sscanf(response.c_str(),"%36s %3s %39s %lu %c",id,action,token,&expiry,&extra)!=4 ||
+      strlen(id)!=36 || (strcmp(action,"on")!=0 && strcmp(action,"off")!=0)) return;
+  bool accepted=false;
+  xSemaphoreTake(stateLock,portMAX_DELAY);
+  tickLocked();
+  time_t now=time(nullptr);
+  const bool valid=WiFi.status()==WL_CONNECTED && now>=1700000000 &&
+    expiry>static_cast<unsigned long>(now) && expiry-static_cast<unsigned long>(now)<=20;
+  if (valid && !forGeyser && ALLOW_REMOTE_MOTOR && String(token)==bootId+"-"+String(control.revision)) {
+    if (strcmp(action,"off")==0) {control.stop(millis(),"Remote stop"); accepted=true;}
+    else {
+      float d,depth; int level; const char *sensor; uint32_t age;
+      reading(d,depth,level,sensor,age);
+      if (strcmp(sensor,"Live")==0 && age<13000 && level>=0 && level<100)
+        accepted=control.start(millis(),control.revision);
+    }
+  }
+#if ENABLE_GEYSER_CONTROL
+  if (valid && forGeyser && ALLOW_REMOTE_GEYSER && geyserWorkerReady &&
+      String(token)==bootId+"-g-"+String(geyserControl.revision)) {
+    if (strcmp(action,"off")==0) {geyserControl.stop(millis(),"Remote stop"); accepted=true;}
+    else accepted=geyserControl.start(millis(),geyserControl.revision);
+  }
+#endif
+  xSemaphoreGive(stateLock);
+  ackId=id; ackResult=accepted?"accepted":"rejected";
+  Serial.printf("Remote %s %s: %s\n",forGeyser?"Geyser":"Motor",action,ackResult.c_str());
+}
 void tankCloudTask(void *) {
-  String ackId,ackResult;
+  String ackId,ackResult,gAckId,gAckResult;
   for (;;) {
     const uint32_t started=millis();
     if (WiFi.status()==WL_CONNECTED && time(nullptr)>=1700000000 &&
@@ -239,36 +351,26 @@ void tankCloudTask(void *) {
           http.addHeader("X-Tank-Ack",ackId);
           http.addHeader("X-Tank-Result",ackResult);
         }
-        int code=http.POST(makeStatus(ALLOW_REMOTE_MOTOR));
+        if (gAckId.length()) {
+          http.addHeader("X-Geyser-Ack",gAckId);
+          http.addHeader("X-Geyser-Result",gAckResult);
+        }
+        const bool gRemote=
+#if ENABLE_GEYSER_CONTROL
+          ALLOW_REMOTE_GEYSER;
+#else
+          false;
+#endif
+        int code=http.POST(makeStatus(ALLOW_REMOTE_MOTOR,gRemote));
         if (code==200) {
           String response=http.getString();
-          ackId=""; ackResult="";
-          if (ALLOW_REMOTE_MOTOR && response.length()>0 && response.length()<150 && response!="NONE") {
-            char id[37]={},action[4]={},token[40]={},extra=0;
-            unsigned long expiry=0;
-            // Reject trailing data; compare token to the current boot + revision under lock.
-            if (sscanf(response.c_str(),"%36s %3s %39s %lu %c",id,action,token,&expiry,&extra)==4 &&
-                strlen(id)==36 && (strcmp(action,"on")==0||strcmp(action,"off")==0)) {
-              bool accepted=false;
-              xSemaphoreTake(stateLock,portMAX_DELAY);
-              tickLocked();
-              time_t now=time(nullptr);
-              bool current=WiFi.status()==WL_CONNECTED && now>=1700000000 &&
-                expiry>static_cast<unsigned long>(now) && expiry-static_cast<unsigned long>(now)<=20 &&
-                String(token)==bootId+"-"+String(control.revision);
-              if (current) {
-                if (strcmp(action,"off")==0) {
-                  control.stop(millis(),"Remote stop"); accepted=true;
-                } else {
-                  float d,depth; int level; const char *sensor; uint32_t age;
-                  reading(d,depth,level,sensor,age);
-                  if (strcmp(sensor,"Live")==0 && age<13000 && level>=0 && level<100)
-                    accepted=control.start(millis(),control.revision);
-                }
-              }
-              xSemaphoreGive(stateLock);
-              ackId=id; ackResult=accepted?"accepted":"rejected";
-              Serial.printf("Remote request %s: %s\n",action,ackResult.c_str());
+          ackId=""; ackResult=""; gAckId=""; gAckResult="";
+          if (response.length()<300) {
+            int split=response.indexOf('\n');
+            if (split<0) handleRemoteLine(response,false,ackId,ackResult);
+            else {
+              handleRemoteLine(response.substring(0,split),false,ackId,ackResult);
+              handleRemoteLine(response.substring(split+1),true,gAckId,gAckResult);
             }
           }
         } else Serial.printf("Cloud sync unavailable (HTTP %d)\n",code);
@@ -300,6 +402,9 @@ void configureOTA() {
   ArduinoOTA.onStart([]() {
     xSemaphoreTake(stateLock,portMAX_DELAY);
     control.beginOtaUpdate(millis());
+#if ENABLE_GEYSER_CONTROL
+    geyserControl.beginOtaUpdate(millis());
+#endif
     xSemaphoreGive(stateLock);
     Serial.println("OTA update started; motor starts blocked");
   });
@@ -317,6 +422,9 @@ void configureOTA() {
   ArduinoOTA.onError([](ota_error_t error) {
     xSemaphoreTake(stateLock,portMAX_DELAY);
     control.finishOtaUpdate(millis());
+#if ENABLE_GEYSER_CONTROL
+    geyserControl.finishOtaUpdate(millis());
+#endif
     xSemaphoreGive(stateLock);
     Serial.printf("OTA error: %u\n",unsigned(error));
   });
@@ -327,7 +435,12 @@ void serviceOTA() {
   if (!otaReady) return;
   xSemaphoreTake(stateLock,portMAX_DELAY);
   tickLocked();
-  const bool safe=control.beginOtaPoll();
+  bool safe=control.beginOtaPoll();
+#if ENABLE_GEYSER_CONTROL
+  const bool gSafe=geyserControl.beginOtaPoll();
+  safe=safe && gSafe;
+  if (!safe) {control.endOtaPoll(); geyserControl.endOtaPoll();}
+#endif
   xSemaphoreGive(stateLock);
   if (!safe) {
     // Discard pending OTA authentication if the relay starts or Wi-Fi drops.
@@ -346,6 +459,10 @@ void serviceOTA() {
   // must reverify OFF before permitting another start.
   control.finishOtaUpdate(millis());
   control.endOtaPoll();
+#if ENABLE_GEYSER_CONTROL
+  geyserControl.finishOtaUpdate(millis());
+  geyserControl.endOtaPoll();
+#endif
   xSemaphoreGive(stateLock);
 }
 #endif
@@ -366,6 +483,16 @@ void setup() {
     Serial.println("Could not start Tuya worker; no control available");
     for (;;) delay(1000);
   }
+#if ENABLE_GEYSER_CONTROL
+  geyserDevice.setTimeout(2000);
+  // Reject a copied local key as well as a duplicate address.
+  if (strcmp(TUYA_LOCAL_KEY,GEYSER_LOCAL_KEY)!=0) {
+    xSemaphoreTake(stateLock,portMAX_DELAY);
+    geyserWorkerReady=xTaskCreate(geyserTask,"geyser",8192,nullptr,2,nullptr)==pdPASS;
+    xSemaphoreGive(stateLock);
+  }
+  if (!geyserWorkerReady) Serial.println("Geyser task unavailable; check independent configuration");
+#endif
 #if ENABLE_TANK_CLOUD
   if (xTaskCreate(tankCloudTask,"tankCloud",12288,nullptr,1,nullptr)!=pdPASS)
     Serial.println("Cloud task unavailable; local control remains available");
@@ -375,8 +502,10 @@ void setup() {
   server.on("/",HTTP_GET,[](){responseHeaders();server.send_P(200,"text/html; charset=utf-8",PAGE);});
   server.on("/reading",HTTP_GET,serveReading);
   server.on("/api/status",HTTP_GET,[](){sendStatus(200);});
-  server.on("/api/motor/on",HTTP_POST,[](){command(true);});
-  server.on("/api/motor/off",HTTP_POST,[](){command(false);});
+  server.on("/api/motor/on",HTTP_POST,[](){command(true,false);});
+  server.on("/api/motor/off",HTTP_POST,[](){command(false,false);});
+  server.on("/api/geyser/on",HTTP_POST,[](){command(true,true);});
+  server.on("/api/geyser/off",HTTP_POST,[](){command(false,true);});
   Serial.println(ENABLE_TUYA_CONTROL?"Real LAN control: unloaded bench only":"Simulation: no Tuya commands");
 }
 void loop() {

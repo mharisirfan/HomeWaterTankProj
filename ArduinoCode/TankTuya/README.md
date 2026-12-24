@@ -33,11 +33,30 @@ The web app opens from a Home Screen icon without an App Store subscription.
 If mDNS is unavailable, use the ESP32's printed LAN IP instead.
 
 ## Geyser (second NIN switch)
-The dashboard shows a separate disabled Geyser control. It is not linked to
-any device and cannot send commands. When a second switch is paired, obtain its
-own LAN IP, protocol version, local key and verified relay DP before adding its
-independent control state and API routes. Do not reuse the Motor switch's key or command
-endpoint.
+
+Geyser has its own LAN client, verified relay state, command routes, independent remote
+mailbox and run limit. It does not use the water-tank distance as a start condition.
+It is disabled until the private configuration is present and enabled.
+
+1. Pair the second breaker in the same Smart Life account and 2.4 GHz home network.
+   Keep both loads disconnected during supervised development. Do not unpair Motor.
+2. Use TinyTuya wizard and read-only polling to identify the new breaker, its separate
+   IP and local key. Verify the Boolean relay DP by observing a manual switch test
+   on the unloaded unit. Reserve different IPs for both breakers. Never commit devices.json.
+3. From this folder use `python configure-geyser.py --devices "$HOME\devices.json" --id <NEW_ID> --ip <NEW_IP> --version 3.5 --dp 108`
+   replacing the placeholders and using the protocol and DP actually verified.
+   The script creates a gitignored `geyser-secrets.h` (60-second bench limit,
+   remote Geyser commands disabled). Do not share the key or firmware binary.
+4. Upload over USB if Motor is offline during the swap. OTA now requires confirmed
+   OFF from **both configured relays**. Test Geyser local ON/OFF and feedback
+   with the heater disconnected first. The two cards are independent.
+5. For supervised unloaded remote tests only, set `ALLOW_REMOTE_GEYSER=true`
+   in the private header and upload. The existing private cloud configuration
+   needs no new credentials. The backend and website must support the second mailbox.
+
+No automatic heater control. Network OFF and software run limits are not safety cutoffs.
+The actual heater installation requires appropriate independent thermostat, thermal cutoff,
+safe isolation, electrical protection and qualified review. Do not rely on software alone.
 
 ## Behavior
 - UI displays the last verified relay state, or Unknown. POST responses indicate
@@ -86,7 +105,7 @@ The sync targets a 2-second interval (sensor sampling remains 10 seconds) and re
 false by default. Supervised unloaded bench commands require it and the server
 ENABLE_COMMANDS opt-in; remote ON has a fresh-token, expiry and sensor check.
 Network loss can prevent OFF; no unattended use without independent protection.
-Geyser remains unconfigured.
+Geyser remains disabled until independently configured.
 
 
 ## PlatformIO USB and LAN OTA updates (ESP32-C3)
@@ -136,7 +155,7 @@ VS Code if the installed Core is older.
 OTA uses ArduinoOTA on UDP 3232 and the uploader's return TCP connection.
 It authenticates with a separate random password, but is not encrypted or
 signed firmware distribution: keep it on the trusted LAN, not public Internet.
-It does not change harisirfan.com. OTA listens only with confirmed OFF and
+It does not change harisirfan.com. OTA listens only with confirmed OFF from each configured relay and
 prevents any local/cloud start during transfer; on errors/boot the controller
 rechecks OFF. This is a software interlock, not physical isolation. Never rely
 on a network OFF as a safety isolation device. If Wi-Fi or the new firmware

@@ -26,11 +26,11 @@ small,footer,p{font-size:14px;color:#52697a;line-height:1.45}
 #depth{display:block;margin-top:3px;font-size:20px}
 #distance{display:block;font-size:clamp(28px,9vw,40px);letter-spacing:-1px;margin:3px 0 18px}
 #age{border-top:1px solid #ffffff38;padding-top:12px;margin-top:14px;color:#d4e8f1;font-size:13px}
-#run{padding:18px 0 12px}b{display:block;margin-top:4px;font-size:20px}
+#run,.relay-run{padding:18px 0 12px}b{display:block;margin-top:4px;font-size:20px}
 #state{font-size:24px}#notice{min-height:24px}
 button{flex:1;border:0;color:white;font:bold 16px system-ui;border-radius:13px;background:#007456;padding:17px 3px;touch-action:manipulation}
-button:disabled{opacity:.35}#off{background:#ba293b}
-#buttons{margin:16px 0}#switch2{margin-top:14px;background:#52697a}#hint{font-size:13px}footer{text-align:center;font-size:13px}
+button:disabled{opacity:.35}#off,#gOff{background:#ba293b}
+#buttons,.relay-buttons{margin:16px 0}#switch2{margin-top:14px;background:#52697a}#hint{font-size:13px}footer{text-align:center;font-size:13px}
 </style></head>
 <body><main>
 <header><h1>Control</h1><span role="status" id="link">Connecting</span></header>
@@ -46,9 +46,11 @@ button:disabled{opacity:.35}#off{background:#ba293b}
 <section id="buttons"><button id="on" disabled>Turn ON</button><button id="off">Turn OFF</button></section>
 <p id="hint">Manual control only</p></article>
 <article aria-labelledby="switch2-title">
-<header><h2 id="switch2-title">Geyser</h2><span class="unconfigured">Not configured</span></header>
-<section><button id="switch2" type="button" disabled aria-describedby="switch2-hint">Turn ON / OFF</button></section>
-<p id="switch2-hint">Available when the second switch is configured.</p>
+<header><h2 id="switch2-title">Geyser</h2><span id="gMode" class="unconfigured">Not configured</span></header>
+<section class="relay-run"><div><small>Reported relay</small><b id="gState">Unknown</b></div>
+<div><small>Request time / limit</small><b id="gTime">—</b></div></section>
+<p id="gNotice" role="status">Available when configured.</p>
+<section class="relay-buttons"><button id="gOn" disabled>Turn ON</button><button id="gOff" disabled>Turn OFF</button></section>
 </article>
 <footer id="updated">Home Wi-Fi</footer>
 </main>
@@ -56,7 +58,17 @@ button:disabled{opacity:.35}#off{background:#ba293b}
 
 const el=id=>document.getElementById(id);
 const clock=s=>String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
-let token='',generation=0,polling=false,pending=false,last=0;
+let token='',gToken='',generation=0,polling=false,pending=false,last=0;
+function showGeyser(g){
+  const configured=g?.configured===true;
+  el('gMode').textContent=configured?'Tuya · LAN':'Not configured';
+  el('gState').textContent=!configured||g.relay===null?'Unknown':g.relay?'ON':'OFF';
+  el('gTime').textContent=configured?clock(g.seconds)+' / '+clock(g.limit):'—';
+  el('gNotice').textContent=!configured?'Available when configured.':g.pending?'Command pending · '+(g.block||'awaiting switch feedback'):g.relay===null?'State unknown · '+g.block:g.block||'Last stop · '+g.lastStop;
+  gToken=configured&&g.relay===false&&!g.pending&&!g.block?g.token:'';
+  el('gOn').disabled=!gToken;
+  el('gOff').disabled=!configured;
+}
 function show(d){
   const stale=d.age>=13;
   const live=d.sensor==='Live'&&!stale;
@@ -79,10 +91,13 @@ function show(d){
   token=(d.relay===false&&!d.pending&&!d.block)?d.token:'';
   last=Date.now();
   el('on').disabled=!token;
+  showGeyser(d.geyser);
 }
 function unknown(message){
-  token='';
+  token=''; gToken='';
   el('on').disabled=true;
+  el('gOn').disabled=el('gOff').disabled=true;
+  el('gState').textContent='Unknown';el('gTime').textContent='—';el('gNotice').textContent=message;
   el('age').textContent='No live reading';
   el('link').textContent='Offline';
   el('link').className='';
@@ -91,24 +106,26 @@ function unknown(message){
   el('fill').style.height='0%';
   for(const k of ['distance','depth','level','time']) el(k).textContent='—';
 }
-async function request(action){
+async function request(action,target='motor'){
   const start=action==='on',command=!!action;
-  if(start&&(!token||pending||Date.now()-last>3500))return;
+  const forGeyser=target==='geyser',chosen=forGeyser?gToken:token;
+  if(start&&(!chosen||pending||Date.now()-last>3500))return;
+  if(command&&forGeyser&&el('gOff').disabled)return;
   if(!command&&(polling||pending||document.hidden))return;
   const seq=++generation;
   const headers={};
   if(command){
     pending=true;
     headers['X-Tank-Control']='manual';
-    if(start)headers['X-Start-Token']=token;
-    token='';
-    el('on').disabled=true;
-    el('notice').textContent='Awaiting confirmation…';
+    if(start)headers['X-Start-Token']=chosen;
+    if(forGeyser)gToken='';else token='';
+    el(forGeyser?'gOn':'on').disabled=true;
+    el(forGeyser?'gNotice':'notice').textContent='Switching…';
   }else polling=true;
   const controller=new AbortController();
   const timer=setTimeout(()=>controller.abort(),3000);
   try{
-    const res=await fetch(command?'/api/motor/'+action:'/api/status',{
+    const res=await fetch(command?'/api/'+target+'/'+action:'/api/status',{
       method:command?'POST':'GET',cache:'no-store',headers,signal:controller.signal
     });
     if(!res.ok&&res.status!==409)throw Error();
@@ -116,7 +133,7 @@ async function request(action){
     if((d.relay!==null&&typeof d.relay!=='boolean')||typeof d.pending!=='boolean'||typeof d.age!=='number')throw Error();
     if(seq===generation){
       show(d);
-      if(res.status===409&&!d.block&&!d.relay)el('notice').textContent='Start rejected. Check the current state.';
+      if(res.status===409)el(forGeyser?'gNotice':'notice').textContent='Request rejected. Check the current state.';
     }
   }catch(e){
     if(seq===generation)unknown('State unknown. OFF is not confirmed. Use the independent physical cutoff.');
@@ -128,6 +145,8 @@ async function request(action){
 }
 el('on').onclick=()=>request('on');
 el('off').onclick=()=>request('off');
+el('gOn').onclick=()=>request('on','geyser');
+el('gOff').onclick=()=>request('off','geyser');
 document.addEventListener('visibilitychange',()=>{
   if(!document.hidden){unknown('Checking controller…');request()}
 });

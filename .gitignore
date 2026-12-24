@@ -16,3 +16,10 @@ cloud-secrets.h
 # Private OTA configuration and firmware artifacts
 **/ota-secrets.h
 ota-secrets.h
+
+# Private Geyser configuration
+**/geyser-secrets.h
+geyser-secrets.h
+**/devices.json
+**/tinytuya.json
+**/tuya-raw.json
