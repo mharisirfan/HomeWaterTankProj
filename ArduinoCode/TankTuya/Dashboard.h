@@ -133,7 +133,7 @@ function showWeekly(target){
  if(notice){
    notice.textContent=!w?'Update ESP32 firmware for recurring schedules.':!ready?'Schedule storage unavailable.':busy&&weeklyCmd(v.cmd.action)?'Waiting for ESP32 acknowledgement…':v.cmd&&weeklyCmd(v.cmd.action)&&['expired','rejected'].includes(v.cmd.stage)?'Schedule request '+v.cmd.stage+'. Retry if needed.':!w.clock?'Waiting for clock sync. Saved schedules remain stored.':entries.length+' / 10 saved · '+(editing<0?'New schedule':('Editing schedule '+(editing+1)))+' · '+w.last;
  }
- el(p+'Set').textContent=timerModes[target]==='repeat'?(editing<0?'Save schedule':'Save & enable'):'Set timer';
+ el(p+'Set').textContent=timerModes[target]==='repeat'?(editing<0?'Add schedule':'Save changes & enable'):'Set timer';
  if(timerModes[target]==='repeat')el(p+'Set').disabled=!ready||busy||(editing<0&&entries.length>=10);
  const key=JSON.stringify([entries,ready,busy,onAllowed]);
  if(key!==weeklyRender[target]){
@@ -176,9 +176,14 @@ function saveWeekly(target,send,v,action,run){
    (action==='on'&&(!v.t.allowOn||!Number.isInteger(run)||run<60||run>v.state.limit))){
    el(p+'WeeklyNotice').textContent='Select at least one day, a valid time and an allowed ON duration.';return;
  }
- const slot=weeklyEdits[target]>=0?weeklyEdits[target]:Array.from({length:10},(_,i)=>i).find(i=>!w.entries.some(e=>e.slot===i));
+ // Only an explicit Edit click selects an existing slot. An Add must remain
+ // in add mode after submission so the next save finds a different free slot.
+ const editing=weeklyEdits[target];
+ if(editing>=0&&!w.entries.some(e=>e.slot===editing)){
+   el(p+'WeeklyNotice').textContent='This schedule no longer exists. Select New schedule to add another.';return;
+ }
+ const slot=editing>=0?editing:Array.from({length:10},(_,i)=>i).find(i=>!w.entries.some(e=>e.slot===i));
  if(slot===undefined){el(p+'WeeklyNotice').textContent='Ten schedules saved. Delete one before adding another.';return;}
- weeklyEdits[target]=slot;
  return send('weekly:set:'+slot+':'+weeklyDays[target]+':'+(Number(m[1])*60+Number(m[2]))+':'+run+':'+action,target);
 }
 

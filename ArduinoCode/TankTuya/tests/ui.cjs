@@ -117,21 +117,42 @@ const respond=(i,d)=>calls[i].resolve({ok:true,json:async()=>d});
   assert.equal(nodes.state.textContent,'OFF');
   assert.equal(nodes.on.disabled,false);assert.equal(nodes.link.textContent,'Connected');
   assert.equal(nodes.distance.textContent,'80.0 cm');
+  // Real dashboard form: add ten consecutive entries without pressing New schedule.
   const weekly={supported:true,ready:true,clock:true,last:'Ready',entries:[]};
-  ctx.show({...data,timer,weekly,geyser:{...g,timer,weekly}});
-  nodes.mtRepeat.onclick();
-  assert.equal(nodes.mtWeeklyFields.hidden,false);
-  assert.equal(nodes.mtCount.hidden,true);
-  nodes.mtAction.value='off';nodes.mtWeeklyTime.value='06:30';
-  nodes.mtDay5.onclick(); // weekdays + Saturday
-  const mreq=nodes.mtSet.onclick(),wi=calls.length-1;
-  assert.equal(decodeURIComponent(calls[wi].url),'/api/motor/timer?spec=weekly:set:0:63:390:0:off');
-  respond(wi,{...data,timer,weekly:{...weekly,entries:[{slot:0,days:63,minute:390,run:0,on:false,enabled:true,next:0}]},geyser:{...g,timer,weekly}});
-  await mreq;assert.match(nodes.mtWeeklyList.innerHTML,/06:30/);
-  nodes.gtRepeat.onclick();nodes.gtAction.value='off';nodes.gtWeeklyTime.value='10:15';
-  const greq=nodes.gtSet.onclick(),wgi=calls.length-1;
-  assert.equal(decodeURIComponent(calls[wgi].url),'/api/geyser/timer?spec=weekly:set:0:31:615:0:off');
-  respond(wgi,{...data,timer,weekly,geyser:{...g,timer,weekly}});await greq;
+  const snapshot={...data,timer,weekly:{...weekly,entries:[]},geyser:{...g,timer,weekly:{...weekly,entries:[]}}};
+  ctx.show(snapshot);
+  for(const [target,p,device] of [['motor','mt',snapshot],['geyser','gt',snapshot.geyser]]){
+    nodes[p+'Repeat'].onclick();
+    assert.equal(nodes[p+'WeeklyFields'].hidden,false);
+    assert.equal(nodes[p+'Count'].hidden,true);
+    nodes[p+'Action'].value='off';
+    for(let slot=0;slot<10;slot++){
+      nodes[p+'WeeklyTime'].value='06:'+String(slot).padStart(2,'0');
+      const req=nodes[p+'Set'].onclick(),i=calls.length-1;
+      assert.equal(decodeURIComponent(calls[i].url),'/api/'+target+'/timer?spec=weekly:set:'+slot+':31:'+(360+slot)+':0:off');
+      device.weekly.entries.push({slot,days:31,minute:360+slot,run:0,on:false,enabled:true,next:0});
+      device.token=target+'-'+(slot+1);
+      respond(i,structuredClone(snapshot));await req;
+      assert.match(nodes[p+'WeeklyNotice'].textContent,new RegExp((slot+1)+' / 10 saved'));
+    }
+    assert.equal(nodes[p+'Set'].disabled,true);
+    const count=calls.length;await nodes[p+'Set'].onclick();assert.equal(calls.length,count);
+    const edit=(op,slot)=>nodes[p+'WeeklyList'].onclick({target:{closest:()=>({dataset:{op,slot:String(slot)}})}});
+    edit('edit',4);assert.equal(nodes[p+'Set'].disabled,false);
+    nodes[p+'WeeklyTime'].value='07:15';
+    const req=nodes[p+'Set'].onclick(),i=calls.length-1;
+    assert.equal(decodeURIComponent(calls[i].url),'/api/'+target+'/timer?spec=weekly:set:4:31:435:0:off');
+    device.weekly.entries[4].minute=435;respond(i,structuredClone(snapshot));await req;
+    assert.equal(device.weekly.entries.length,10);
+    edit('delete',4);const del=calls.length-1;
+    assert.equal(decodeURIComponent(calls[del].url),'/api/'+target+'/timer?spec=weekly:delete:4');
+    device.weekly.entries.splice(4,1);respond(del,structuredClone(snapshot));await new Promise(setImmediate);
+    nodes[p+'NewWeekly'].onclick();nodes[p+'WeeklyTime'].value='08:30';
+    const add=nodes[p+'Set'].onclick(),ai=calls.length-1;
+    assert.equal(decodeURIComponent(calls[ai].url),'/api/'+target+'/timer?spec=weekly:set:4:31:510:0:off');
+    device.weekly.entries.push({slot:4,days:31,minute:510,run:0,on:false,enabled:true,next:0});respond(ai,structuredClone(snapshot));await add;
+  }
+  assert.equal(snapshot.weekly.entries.length,10);assert.equal(snapshot.geyser.weekly.entries.length,10);
   console.log('Phone control states and independent recurring schedules passed');
 })().catch(e=>{console.error(e);process.exitCode=1});
 

@@ -63,5 +63,33 @@ int main(){
   TimerCommand off;assert(parseTimer("timer:off:delay:600:0",off));assert(existing.configure(g,off,1000,epoch-1,true));
   independent.tick(g,existing,1000,epoch-1,true,true,save);independent.tick(g,existing,2000,epoch,true,true,save);
   assert(!g.desiredOn&&existing.action==TimerAction::Off&&!existing.automatic);
+  // Fill both independent books, persist every write, then reload from saved bytes.
+  WeeklyData motorFlash,geyserFlash;WeeklyBook motorBook,geyserBook;
+  Control mc(6000000),gc(25200000);
+  auto persistMotor=[&](const WeeklyData &d){motorFlash=d;return true;};
+  auto persistGeyser=[&](const WeeklyData &d){geyserFlash=d;return true;};
+  motorBook.restore(motorFlash,true);geyserBook.restore(geyserFlash,true);
+  char wire[65];
+  for(unsigned i=0;i<WEEKLY_SLOTS;i++){
+    snprintf(wire,sizeof(wire),"weekly:set:%u:31:%u:0:off",i,360+i);
+    assert(parseWeekly(wire,cmd));assert(motorBook.apply(mc,cmd,false,persistMotor));
+    snprintf(wire,sizeof(wire),"weekly:set:%u:127:%u:0:off",i,480+i);
+    assert(parseWeekly(wire,cmd));assert(geyserBook.apply(gc,cmd,false,persistGeyser));
+  }
+  motorBook.restore(motorFlash,true);geyserBook.restore(geyserFlash,true);
+  for(unsigned i=0;i<WEEKLY_SLOTS;i++){
+    assert(motorBook.data.entries[i].used()&&motorBook.data.entries[i].minute==360+i);
+    assert(geyserBook.data.entries[i].used()&&geyserBook.data.entries[i].minute==480+i);
+  }
+  assert(parseWeekly("weekly:set:4:31:999:0:off",cmd));assert(motorBook.apply(mc,cmd,false,persistMotor));
+  assert(parseWeekly("weekly:delete:6",cmd));assert(motorBook.apply(mc,cmd,false,persistMotor));
+  assert(parseWeekly("weekly:set:6:31:1111:0:off",cmd));assert(motorBook.apply(mc,cmd,false,persistMotor));
+  motorBook.restore(motorFlash,true);geyserBook.restore(geyserFlash,true);
+  for(unsigned i=0;i<WEEKLY_SLOTS;i++){
+    assert(motorBook.data.entries[i].used()&&motorBook.data.entries[i].minute==(i==4?999u:i==6?1111u:360+i));
+    assert(geyserBook.data.entries[i].used()&&geyserBook.data.entries[i].minute==480+i);
+  }
+  assert(!parseWeekly("weekly:set:10:31:360:0:off",cmd));
+  puts("Ten persistent independent slots per relay, edit/delete/reuse passed.");
   puts("Weekly recurrence, persistence, weekday/clock, OFF precedence, and safety checks passed.");
 }
