@@ -33,6 +33,7 @@ jobs:
           sed -i 's/ENABLE_GEYSER_CONTROL 0/ENABLE_GEYSER_CONTROL 1/;s/192,168,18,0/192,168,18,99/;s/REPLACE_WITH_KEY/0123456789abcdef/;s/ALLOW_REMOTE_GEYSER=false/ALLOW_REMOTE_GEYSER=true/' geyser-secrets.h
           g++ -std=c++11 -Wall -Wextra tests/control.cpp -o /tmp/control && /tmp/control
           g++ -std=c++11 -Wall -Wextra tests/timer.cpp -o /tmp/timer && /tmp/timer
+          g++ -std=c++11 -Wall -Wextra tests/sensor-filter.cpp -o /tmp/sensor-filter && /tmp/sensor-filter
           node tests/ui.cjs
           pio run -e tank_usb
 

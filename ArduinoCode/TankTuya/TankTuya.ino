@@ -12,6 +12,7 @@
 #include "secrets.h"
 #include "Control.h"
 #include "Timer.h"
+#include "SensorFilter.h"
 #include "Dashboard.h"
 #if __has_include("geyser-secrets.h")
 #include "geyser-secrets.h"
@@ -53,8 +54,8 @@ static_assert(SENSOR_TO_BOTTOM_CM>SENSOR_TO_FULL_CM && SENSOR_TO_BOTTOM_CM<=600 
               SENSOR_TO_FULL_CM>=25,"Check sensor calibration");
 static_assert(!ENABLE_TUYA_CONTROL || sizeof(TUYA_LOCAL_KEY)==17,"A 16-character local key is required");
 constexpr int TRIG_PIN=4, ECHO_PIN=3;
-constexpr uint32_t SAMPLE_MS=10000;
-constexpr uint32_t CLOUD_SYNC_MS=2000; // Faster manual control; sensor sampling stays at 10 s.
+constexpr uint32_t SENSOR_SHOT_MS=150, SENSOR_BATCH_GAP_MS=2000;
+constexpr uint32_t CLOUD_SYNC_MS=2000; // Independent of the sensor batch.
 constexpr char HOSTNAME[]="control", RELAY_DP[]="108";
 IPAddress switchIP(192,168,18,20);
 LynkTuyaDevice<TUYA_V35> nin(switchIP,TUYA_LOCAL_KEY);
@@ -216,19 +217,40 @@ void geyserTask(void *) {
 }
 #endif
 void sampleIfDue() {
-  uint32_t now=millis();
-  if (sampled && now-lastSample<SAMPLE_MS) return;
+  static SensorFilter filter;
+  static uint32_t lastShot=0;
+  static bool started=false;
+  const uint32_t now=millis();
+  if (started && now-lastShot<SENSOR_SHOT_MS) return;
+  // Never combine echoes separated by a prolonged Wi-Fi/OTA/web-server stall.
+  if (filter.attempts() && now-lastShot>SENSOR_BATCH_GAP_MS) filter.reset();
+  lastShot=now;
+  started=true;
   digitalWrite(TRIG_PIN,LOW); delayMicroseconds(5);
   digitalWrite(TRIG_PIN,HIGH); delayMicroseconds(300);
   digitalWrite(TRIG_PIN,LOW);
-  unsigned long duration=pulseIn(ECHO_PIN,HIGH,100000);
-  float d=duration/58.0f;
-  float measured=(duration && d>=25 && d<=600)?d:NAN;
+  // A 600 cm round trip is about 35 ms. Bound pulseIn blocking time.
+  const unsigned long duration=pulseIn(ECHO_PIN,HIGH,40000);
+  const float raw=duration ? duration/58.0f : NAN;
+  const bool complete=filter.add(raw);
+  if (duration) Serial.printf("Raw echo %u/%u: %.1f cm (%lu us)\n",
+    unsigned(filter.attempts()),unsigned(SensorFilter::SAMPLE_COUNT),raw,duration);
+  else Serial.printf("Raw echo %u/%u: timeout\n",
+    unsigned(filter.attempts()),unsigned(SensorFilter::SAMPLE_COUNT));
+  if (!complete) return;
+  const auto result=filter.result();
+  filter.reset();
   xSemaphoreTake(stateLock,portMAX_DELAY);
-  sampled=true; lastSample=now; distanceCm=measured;
+  sampled=true;
+  lastSample=millis();
+  distanceCm=result.distance; // NAN on disagreement: never republish a stale value as live.
   xSemaphoreGive(stateLock);
-  if (isfinite(measured)) Serial.printf("Distance %.1f cm\n",measured);
-  else Serial.println("Invalid echo");
+  if (isfinite(result.distance))
+    Serial.printf("Filtered distance %.1f cm (%u/%u agree)\n",result.distance,
+      unsigned(result.agreeing),unsigned(SensorFilter::SAMPLE_COUNT));
+  else Serial.printf("Sensor error: %u/%u valid, %u/%u agree\n",
+    unsigned(result.valid),unsigned(SensorFilter::SAMPLE_COUNT),
+    unsigned(result.agreeing),unsigned(SensorFilter::SAMPLE_COUNT));
 }
 void reading(float &distance,float &depth,int &level,const char *&sensor,uint32_t &age) {
   age=sampled?millis()-lastSample:0;
@@ -548,7 +570,8 @@ void serviceOTA() {
 void setup() {
   Serial.begin(115200);
   pinMode(TRIG_PIN,OUTPUT); digitalWrite(TRIG_PIN,LOW);
-  pinMode(ECHO_PIN,INPUT);
+  pinMode(ECHO_PIN,INPUT_PULLDOWN);
+  Serial.println("Sensor filter: 9 shots, 150 ms, 6 agree within 2.5 cm");
   stateLock=xSemaphoreCreateMutex();
   if (!stateLock) {Serial.println("Cannot allocate state mutex"); for (;;) delay(1000);}
   bootId=String(esp_random(),HEX)+"-"+String(esp_random(),HEX);

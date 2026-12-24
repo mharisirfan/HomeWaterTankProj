@@ -13,7 +13,7 @@ NIN test. A successful relay response is not proof of pump operation.
    your private devices.json. Never commit secrets.h. Leave ENABLE_TUYA_CONTROL
    false for initial testing.
 3. Keep the existing ultrasonic sensor wiring (TRIG GPIO4, ECHO GPIO3 with the
-   existing level shifting). Sampling remains every 10 seconds. Calibrate
+   existing level shifting). Echo has an internal pull-down in addition to the existing divider. Calibrate
    SENSOR_TO_BOTTOM_CM and SENSOR_TO_FULL_CM to your installation; the included
    150/30 cm values are examples carried over from TankLocal. Full surface must
    stay within the sensor's reliable range (at least 25 cm).
@@ -133,12 +133,28 @@ secrets.h and control.local behavior stay the same. Copy cloud-secrets.example.h
 to the gitignored cloud-secrets.h and configure the Worker URL, private DEVICE_TOKEN
 and trusted root CA as documented in the portfolio repository under
 cloud/tank-worker/README.md. Enable ENABLE_TANK_CLOUD only after provisioning.
-The sync targets a 2-second interval (sensor sampling remains 10 seconds) and reports sensor and actual relay feedback. The remote page sends ON/OFF requests immediately without a confirmation dialog, but the expiring command mailbox and relay read-back still introduce network latency. ALLOW_REMOTE_MOTOR is
+The sync targets a 2-second interval (independent of the roughly 1.35-second sensor batch) and reports sensor and actual relay feedback. The remote page sends ON/OFF requests immediately without a confirmation dialog, but the expiring command mailbox and relay read-back still introduce network latency. ALLOW_REMOTE_MOTOR is
 false by default. Supervised unloaded bench commands require it and the server
 ENABLE_COMMANDS opt-in; remote ON has a fresh-token, expiry and sensor check.
 Network loss can prevent OFF; no unattended use without independent protection.
 Geyser remains disabled until independently configured.
 
+
+## Ultrasonic echo filtering
+
+The ESP takes one raw echo every 150 ms, preserving the 300 us trigger. It publishes
+the median of a nine-attempt batch only when at least six readings are within 2.5 cm
+of that median. Missing echoes and distances outside 25–600 cm count against the
+batch. The web UI and cloud receive only the accepted value; rejected batches
+immediately report Sensor error and no live distance. Raw echoes and the number
+of agreeing samples are printed on USB serial. A long interruption resets a
+partial batch; no delay is used between shots in the HTTP/OTA loop (each individual
+echo wait is bounded at 40 ms).
+
+This removes isolated bad echoes, but cannot distinguish a persistent false echo
+from a real level. Validate the mounting and readings at several water levels
+before relying on the sensor. Keep hardware overflow/dry-run protection independent
+of firmware; do not enable automatic filling based on unverified readings.
 
 ## PlatformIO USB and LAN OTA updates (ESP32-C3)
 
