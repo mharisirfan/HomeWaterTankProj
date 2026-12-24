@@ -96,12 +96,16 @@ document.addEventListener('visibilitychange', () => {
 async function fetchStatus() {
     try {
         const response = await fetch('/api/status', { cache: 'no-store' });
+        if (response.status === 401) {
+            window.location.replace('/');
+            return;
+        }
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const data = await response.json();
         updateDashboard(data);
     } catch (error) {
         console.error('Fetch error:', error);
-        updateConnectionPill(false, false, null);
+        updateDashboard({connected: false});
     }
 }
 
@@ -120,6 +124,27 @@ function updateDashboard(data) {
     const redSensor = String(data.redSensorConfirmed || 'NO_WATER');
     const updates = Number(data.updateCount ?? 0);
 
+    document.getElementById('stat-updates').textContent = updates;
+    document.getElementById('raw-data').textContent = JSON.stringify(data, null, 2);
+    if (!sensorOnline || !data.timestamp || status === 'SENSOR_ERROR') {
+        const fault = status === 'SENSOR_ERROR';
+        updateTankVisual(0, 0, false);
+        updateStatusBadge(fault ? status : 'UNKNOWN');
+        for (const id of ['water-level','water-height-value','distance-value','motor-value','red-sensor-value']) {
+            const el = document.getElementById(id);
+            if (el) el.textContent = '—';
+        }
+        document.getElementById('tank-sublabel').textContent = fault ? 'Check sensor' : 'No live reading';
+        document.getElementById('last-update').textContent = data.timestamp ? formatTime(new Date(data.timestamp)) : '—';
+        document.getElementById('header-updated').textContent = !connected ? 'Dashboard offline' :
+            !data.timestamp ? 'Waiting for sensor…' : 'Last report ' + formatAge(ageSec) + ' ago';
+        if (fault && sensorOnline) {
+            document.getElementById('mqtt-text').textContent = 'Sensor error';
+            document.getElementById('connection-pill').className = 'connection-pill stale';
+        }
+        return;
+    }
+
     // Update tank visual & bar
     updateTankVisual(level, waterHeight, data.timestamp);
     updateStatusBadge(status);
@@ -128,17 +153,17 @@ function updateDashboard(data) {
     document.getElementById('water-level').textContent = `${level}%`;
     document.getElementById('water-height-value').textContent = `${waterHeight.toFixed(1)} cm`;
     document.getElementById('distance-value').textContent = `${distance.toFixed(1)} cm`;
-    document.getElementById('motor-value').textContent = motor;
-    document.getElementById('stat-updates').textContent = updates;
-
-    const redEl = document.getElementById('red-sensor-value');
-    const redTile = document.getElementById('red-sensor-tile');
-    if (redSensor === 'WATER_DETECTED') {
-        redEl.textContent = 'Overflow!';
-        redTile.classList.add('alert');
-    } else {
-        redEl.textContent = 'Clear';
-        redTile.classList.remove('alert');
+    if (document.getElementById('motor-value')) {
+        document.getElementById('motor-value').textContent = motor;
+        const redEl = document.getElementById('red-sensor-value');
+        const redTile = document.getElementById('red-sensor-tile');
+        if (redSensor === 'WATER_DETECTED') {
+            redEl.textContent = 'Overflow!';
+            redTile.classList.add('alert');
+        } else {
+            redEl.textContent = 'Clear';
+            redTile.classList.remove('alert');
+        }
     }
 
     if (data.timestamp) {
@@ -166,7 +191,6 @@ function updateDashboard(data) {
         }
     }
 
-    document.getElementById('raw-data').textContent = JSON.stringify(data, null, 2);
 }
 
 function updateTankVisual(level, waterHeight, hasTimestamp) {

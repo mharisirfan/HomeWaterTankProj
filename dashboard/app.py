@@ -1,17 +1,19 @@
 from collections import deque
 from datetime import datetime
 import hmac
+import math
+from datetime import timezone
 import json
 import os
 import threading
 import time
 
 from flask import Flask, jsonify, make_response, render_template, request, send_from_directory
-from flask_cors import CORS
+from flask import session, redirect
 import paho.mqtt.client as mqtt
 
 app = Flask(__name__)
-CORS(app)
+app.config.update(SESSION_COOKIE_SECURE=True, SESSION_COOKIE_SAMESITE="Strict", MAX_CONTENT_LENGTH=4096)
 
 # Transport Configuration:
 # - Default (Render cloud): Direct HTTPS POST from ESP32-C3 to POST /api/update (no MQTT broker needed!)
@@ -24,6 +26,38 @@ MQTT_PASSWORD = os.getenv("MQTT_PASSWORD", "")
 MQTT_TLS = os.getenv("MQTT_TLS", "false").strip().lower() in ("1", "true", "yes")
 API_KEY = os.getenv("API_KEY", "").strip()
 SENSOR_STALE_SECONDS = int(os.getenv("SENSOR_STALE_SECONDS", "30"))
+
+VIEWER_KEY = os.getenv("VIEWER_KEY", "").strip()
+if os.getenv("RENDER") and (not API_KEY or not VIEWER_KEY or VIEWER_KEY == API_KEY):
+    raise RuntimeError("Set distinct API_KEY and VIEWER_KEY for Render")
+app.secret_key = hmac.digest(VIEWER_KEY.encode(), b"tank-session-v1", "sha256") if VIEWER_KEY else None
+
+
+@app.before_request
+def require_viewer():
+    if request.endpoint in ("index", "get_status", "get_history") and VIEWER_KEY and not session.get("viewer"):
+        if request.endpoint == "index":
+            return render_template("login.html", failed=False)
+        return jsonify(error="Sign in required"), 401
+
+
+@app.post("/login")
+def login():
+    supplied = request.form.get("key", "").encode()
+    if VIEWER_KEY and hmac.compare_digest(supplied, VIEWER_KEY.encode()):
+        session.clear()
+        session.permanent = True
+        session["viewer"] = True
+        return redirect("/", code=303)
+    return render_template("login.html", failed=True), 401
+
+
+@app.after_request
+def no_cache(response):
+    if request.path in ("/", "/login") or request.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
 
 # Storage for latest data and rolling history
 latest_data = {
@@ -57,9 +91,14 @@ CONNECT_RC_REASONS = {
 def record_sensor_payload(payload):
     """Store a validated sensor reading from either HTTP POST or MQTT"""
     global last_message_monotonic
-    now_iso = datetime.now().isoformat()
+    now_iso = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
 
-    level = int(round(float(payload.get("level", 0))))
+    if not isinstance(payload, dict) or not all(k in payload for k in ("level", "distance_cm", "water_height_cm")):
+        raise ValueError("Missing reading")
+    if any(type(payload[k]) not in (int, float) or not math.isfinite(payload[k])
+           for k in ("level", "distance_cm", "water_height_cm")):
+        raise ValueError("Expected finite sensor numbers")
+    level = int(round(payload["level"]))
     level = max(0, min(100, level))
     distance = float(payload.get("distance_cm", 0.0))
     water_height = float(payload.get("water_height_cm", 0.0))
@@ -81,6 +120,8 @@ def record_sensor_payload(payload):
         if not MQTT_BROKER:
             latest_data["connected"] = True
         last_message_monotonic = time.monotonic()
+        if status == "SENSOR_ERROR":
+            return
         history.append({
             "level": level,
             "distance": distance,
@@ -178,6 +219,7 @@ def index():
     return render_template(
         'index.html',
         connection_label=connection_label,
+        show_motor=bool(MQTT_BROKER),
         mqtt_topic=MQTT_TOPIC if MQTT_BROKER else "/api/update"
     )
 
@@ -223,7 +265,7 @@ def update_reading():
     """Receive live sensor readings directly from ESP32-C3 via HTTPS POST"""
     if API_KEY:
         provided = request.headers.get("X-API-Key", "")
-        if not hmac.compare_digest(provided, API_KEY):
+        if not hmac.compare_digest(provided.encode(), API_KEY.encode()):
             return jsonify({"ok": False, "error": "Unauthorized"}), 401
 
     payload = request.get_json(silent=True)
@@ -232,7 +274,7 @@ def update_reading():
 
     try:
         record_sensor_payload(payload)
-    except (TypeError, ValueError) as e:
+    except (TypeError, ValueError, OverflowError) as e:
         return jsonify({"ok": False, "error": f"Invalid field value: {e}"}), 400
 
     return jsonify({"ok": True}), 200

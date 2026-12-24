@@ -3,6 +3,8 @@
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
 #include <math.h>
+#include <time.h>
+#include "tank_roots.h"
 #include <string.h>
 
 #if __has_include("secrets.h")
@@ -347,11 +349,18 @@ bool postTankStatus(float distance, float waterHeight, int level, const char* st
 
   if (strncmp(dashboard_url, "https://", 8) == 0) {
     WiFiClientSecure secureClient;
-    // Encrypts TLS to Render without requiring NTP root CA verification
-    secureClient.setInsecure();
+    if (time(nullptr) < 1704067200) {
+      Serial.println("Waiting for network time before HTTPS");
+      return false;
+    }
+    secureClient.setCACert(TANK_ROOTS);
     return sendJsonPost(secureClient, payload);
   }
 
+  if (api_key[0]) {
+    Serial.println("Refusing to send API key without HTTPS");
+    return false;
+  }
   WiFiClient plainClient;
   return sendJsonPost(plainClient, payload);
 }
@@ -377,6 +386,7 @@ void setup() {
   Serial.println(dashboard_url);
 
   setupWiFi();
+  configTime(0, 0, "pool.ntp.org", "time.google.com");
 
   unsigned long now = millis();
   lastSampleTime = now;
