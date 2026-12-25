@@ -55,7 +55,13 @@ static_assert(MAX_RUN_SECONDS>=1 && MAX_RUN_SECONDS<=6000,"Invalid run limit");
 static_assert(SENSOR_TO_BOTTOM_CM>SENSOR_TO_FULL_CM && SENSOR_TO_BOTTOM_CM<=600 &&
               SENSOR_TO_FULL_CM>=25,"Check sensor calibration");
 static_assert(!ENABLE_TUYA_CONTROL || sizeof(TUYA_LOCAL_KEY)==17,"A 16-character local key is required");
+#if defined(CONFIG_IDF_TARGET_ESP32C3)
 constexpr int TRIG_PIN=4, ECHO_PIN=3;
+#elif defined(CONFIG_IDF_TARGET_ESP32)
+constexpr int TRIG_PIN=26, ECHO_PIN=27;
+#else
+#error Unsupported ESP32 target
+#endif
 constexpr uint32_t SENSOR_SHOT_MS=150, SENSOR_BATCH_GAP_MS=2000;
 constexpr uint32_t CLOUD_SYNC_MS=2000; // Independent of the sensor batch.
 constexpr char HOSTNAME[]="control", RELAY_DP[]="108";
